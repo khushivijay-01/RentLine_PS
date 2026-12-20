@@ -1,4 +1,4 @@
-namespace RentLine.Cli;
+namespace RentLine.Helpers;
 
 public static class ExitCode
 {

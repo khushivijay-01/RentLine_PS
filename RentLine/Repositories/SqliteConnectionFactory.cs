@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 
-namespace RentLine.Infrastructure;
+namespace RentLine.Repositories;
 
 public sealed class SqliteConnectionFactory
 {

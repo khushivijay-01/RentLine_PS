@@ -1,8 +1,4 @@
 <Solution>
-  <Folder Name="/src/">
-    <Project Path="src/RentLine/RentLine.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/RentLine.Tests/RentLine.Tests.csproj" />
-  </Folder>
+  <Project Path="RentLine/RentLine.csproj" />
+  <Project Path="UnitTests/UnitTests.csproj" />
 </Solution>

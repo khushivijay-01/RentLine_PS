@@ -2,30 +2,34 @@
 name: rentline
 description: >-
   RentLine apartment maintenance and rent ledger: C# .NET console app, SQLite,
-  roles Owner/Tenant/Manager/Guard, occupancy, insert-only ledger, payments,
+  one solution, rsg-api folder names Controllers/Services/Repositories/Models.
+  Roles Owner/Tenant/Manager/Guard, occupancy, insert-only ledger, payments,
   late fees, complaints, gate. Use when working in the RentLine repo, explaining
-  the spec, scaffolding Cli/Core/Rules/Infrastructure/Notices/Tests, or
-  implementing commands, rules, ledger, fees, complaints, or gate check-in.
+  the spec, scaffolding, or implementing commands, services, repositories,
+  ledger, fees, complaints, or gate check-in.
 ---
 
 # RentLine
 
-Read this file first. For commands, tables, scenarios, and the full business rules, read [reference.md](reference.md).
+Read this file first. For commands, tables, scenarios, and the full business rules, read [reference.md](reference.md). Also follow `AGENTS.md`.
 
-RentLine is a **console** application for one building. The person runs a command. The program prints the result. This version has **no web API and no website**. The CLI in `Cli/` is the user interface. Core, Rules, Infrastructure, and Notices are the backend.
+RentLine is a **console** application for one building. The person runs a command. The program prints the result. This version has **no web API and no website**.
+
+The user chose rsg-api naming in one solution. Do not switch the folders back to `Cli`, `Core`, `Rules`, `Infrastructure`, or `Notices` unless the user asks.
 
 ## Current repo
 
 - Workspace: `c:\fullstacktraining\RentLine`
-- Target: `net10.0` console (`src/RentLine`) and MSTest (`tests/RentLine.Tests`)
-- Solution `RentLine.slnx` lists both projects; tests reference the console app
-- `Microsoft.Data.Sqlite` 11.0.1 is on the console project
-- Folders exist: `Cli`, `Core`, `Rules`, `Infrastructure`, `Notices`
-- `Program.cs` starts the CLI and creates `rentline.db` on first run
-- Schema is created in `Infrastructure`; CLI prints usage and exits 2 when no command is given
-- Login, services, repositories, and real tests are not built yet
-- Git has no commits; all files are untracked
-- Update this section when the scaffold or a phase is actually in the repo
+- Target: `net10.0` console (`RentLine`) and MSTest (`UnitTests`)
+- Layout matches rsg-api: projects sit at the repo root, no `src` folder
+- Solution `RentLine.slnx` lists both projects
+- Folders: `Controllers`, `Services`, `Services/Interfaces`, `Repositories`, `Models`, `Entities`, `EmailTemplates`, `Helpers`, `Extensions`
+- `Program.cs` creates `rentline.db` and calls `RentLineController`
+- Schema lives in `Repositories/DatabaseSchema.cs`
+- Login, feature services, and real tests are not built yet
+- `main` has the README and `.gitignore` and is pushed to origin
+- Current work is on `feature/setup`
+- Update this section when a phase lands
 
 ## Hard constraints
 
@@ -48,38 +52,41 @@ RentLine is a **console** application for one building. The person runs a comman
 
 ## Folders
 
+Projects sit at the repo root, like rsg-api: `RentLine/` and `UnitTests/`. There is no `src` folder.
+
 ```
-Cli/             Program entry, command reading, password prompt
-Core/            Stays, ledger, repairs, gate. Models and service interfaces
-Rules/           Access rules, allocation, late-fee rule
-Infrastructure/  SQLite connection and repositories
-Notices/         Complaint email and payment email
-Tests/           Rules, ledger, fee command, wrong-role cases
+RentLine/Controllers/          Console commands, password prompt, printed result, exit code
+RentLine/Services/             Business rules and orchestration
+RentLine/Services/Interfaces/  Service contracts
+RentLine/Repositories/         SQLite connection, schema, queries
+RentLine/Models/               Command request and print DTOs
+RentLine/Entities/             Stored records
+RentLine/EmailTemplates/       Complaint email and payment email
+RentLine/Helpers/              Exit codes, password hash, clock
+RentLine/Extensions/           Startup wiring
+UnitTests/                     MSTest scenarios
 ```
 
-Suggested solution layout:
-
-- `src/RentLine` — console app (`Cli`, `Core`, `Rules`, `Infrastructure`, `Notices`)
-- `tests/RentLine.Tests` — xUnit tests for the 56 scenarios
+Call flow: Controller → Service → Repository → SQLite. Email goes through EmailTemplates.
 
 ## Design that must be visible
 
-- `IAccessRule` + one class per check. Service loops the list. A new check is a new class.
-- `AccessRule` is the base. Shared rejection lives on the base. Inheritance is for rules, not for services.
+- `IAccessRule` + one class per check. The service loops the list. A new check is a new class.
+- `AccessRule` is the base. Shared rejection lives on the base.
 - `ILedgerPosting`: `RentRunPosting`, `PaymentPosting`, `AdjustmentPosting`
 - `IPaymentAllocation`: `OldestOpenChargeAllocation`
 - `ILateFeeRule`: `BuildingLateFeeRule` (FIXED and PERCENT behind one interface)
 - `IClock`: `SystemClock` in production; tests inject a fake clock
 - `IEmailSender`: `SmtpEmailSender`; tests use a fake
-- `ComplaintNotice` emails owner and guard, never an amount
-- `PaymentReceiptNotice` emails tenant and owner, never the guard
+- Complaint email goes to owner and guard, never an amount
+- Payment email goes to tenant and owner, never the guard
 - Services depend on interfaces. Repositories are created at startup and passed in.
-- Command service holds the rules. It is not a child of a repository.
+- A controller does not write SQL. A repository does not decide a business rule.
 - A rule returns a result. A rule does not write to the database or send mail.
-- A posting class writes a line. The late-fee rule does not write a receipt. Posting classes do not decide the grace window.
 - Stay, ledger line, and repair keep fields private. A line is added only through the posting class. A repair changes status only through its own method.
-- Repair status moves only: Requested → Assigned → Scheduled → In progress → Completed → Confirmed. Dispute returns to In progress. A jump is rejected.
+- Repair status moves only: Requested → Assigned → Scheduled → In progress → Completed → Confirmed. Dispute returns to In progress.
 - Grace days, the 7-day duplicate window, and due day come from the building or named constants.
+- Class names follow rsg-api: `LoginController`, `AuthService`, `IAuthService`, `UserRepository`.
 
 ## Access rules (each in its own class)
 
@@ -90,9 +97,9 @@ Suggested solution layout:
 5. Worker check-in — flat must have a repair assigned for that date.
 6. Guard and amounts — statement refused; complaint email has no amount; payment email is not sent to the guard.
 
-## Build order
+Put rule classes in `Services` unless a later change gives them their own folder.
 
-Git history in small commits, one phase at a time:
+## Build order
 
 1. Staff, auth, building, flats
 2. Occupancy (move-in, move-out, guard list)
@@ -105,9 +112,9 @@ Do not add a website, REST API, or card capture unless the user explicitly chang
 
 ## When implementing
 
-- Follow the clean-code skill for C# names, small methods, and one job per class.
+- Follow `AGENTS.md` and the clean-code skill.
 - Each rule has a pass test and a fail test.
 - Fee tests cover the last grace day and the day after.
 - The second payment with the same idempotency key is its own test.
 - A refused command prints one sentence. A stack trace is not the result.
-- After a confirmed repo fact changes (folders exist, a phase lands), update **Current repo** in this file.
+- After a confirmed repo fact changes, update **Current repo** in this file.

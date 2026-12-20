@@ -1,4 +1,4 @@
-namespace RentLine.Infrastructure;
+namespace RentLine.Repositories;
 
 public sealed class DatabaseInitializer
 {

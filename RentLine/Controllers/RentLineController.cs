@@ -1,6 +1,8 @@
-namespace RentLine.Cli;
+using RentLine.Helpers;
 
-public static class RentLineApp
+namespace RentLine.Controllers;
+
+public static class RentLineController
 {
     public static int Run(string[] args)
     {

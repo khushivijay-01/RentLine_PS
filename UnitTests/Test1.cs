@@ -1,4 +1,4 @@
-﻿namespace RentLine.Tests;
+﻿namespace UnitTests;
 
 [TestClass]
 public sealed class Test1
