@@ -1,3 +1,4 @@
+using RentLine.EmailTemplates;
 using RentLine.Entities;
 using RentLine.Helpers;
 using RentLine.Models;
@@ -13,6 +14,7 @@ public sealed class BuildingService : IBuildingService
     private readonly BuildingOwnerRule _ownerRule;
     private readonly BuildingValidator _validator;
     private readonly BuildingFlatQuery _flatQuery;
+    private readonly NoticeDispatch _notices;
     private readonly IClock _clock;
 
     public BuildingService(
@@ -21,6 +23,7 @@ public sealed class BuildingService : IBuildingService
         BuildingOwnerRule ownerRule,
         BuildingValidator validator,
         BuildingFlatQuery flatQuery,
+        NoticeDispatch notices,
         IClock clock)
     {
         _buildings = buildings;
@@ -28,6 +31,7 @@ public sealed class BuildingService : IBuildingService
         _ownerRule = ownerRule;
         _validator = validator;
         _flatQuery = flatQuery;
+        _notices = notices;
         _clock = clock;
     }
 
@@ -62,7 +66,7 @@ public sealed class BuildingService : IBuildingService
             GraceDays = request.GraceDays, FeeType = request.FeeType, FeeAmount = request.FeeAmount,
             CreatedAt = now, ModifiedAt = now
         }, _auth.GetCurrentUser()!.Email);
-        return CommandResult.Success("Building created.");
+        return NoticeSaved.Result("Building created.", NotifyBuilding("created", request.Name.Trim(), _auth.GetCurrentUser()!.Email));
     }
 
     public CommandResult UpdateBuilding(int id, BuildingRequest request)
@@ -80,7 +84,7 @@ public sealed class BuildingService : IBuildingService
             GraceDays = request.GraceDays, FeeType = request.FeeType, FeeAmount = request.FeeAmount,
             CreatedAt = building.CreatedAt, ModifiedAt = Timestamp()
         }, _auth.GetCurrentUser()!.Email);
-        return CommandResult.Success("Building settings updated.");
+        return NoticeSaved.Result("Building settings updated.", NotifyBuilding("updated", request.Name.Trim(), _auth.GetCurrentUser()!.Email));
     }
 
     public CommandResult DeleteBuilding(int id)
@@ -91,7 +95,7 @@ public sealed class BuildingService : IBuildingService
         if (building == null || building.Id != id) return CommandResult.Invalid("Building was not found.");
         if (_buildings.GetFlats(id).Count > 0) return CommandResult.Refused("Delete all flats before deleting the building.");
         _buildings.DeleteBuilding(id);
-        return CommandResult.Success("Building deleted.");
+        return NoticeSaved.Result("Building deleted.", NotifyBuilding("deleted", building.Name, _auth.GetCurrentUser()!.Email));
     }
 
     public CommandResult CreateFlat(FlatRequest request)
@@ -109,9 +113,10 @@ public sealed class BuildingService : IBuildingService
         _buildings.InsertFlat(new Flat
         {
             BuildingId = building.Id, Floor = request.Floor.Trim(), Number = number,
-            MonthlyRent = request.MonthlyRent, CreatedAt = now, ModifiedAt = now
+            MonthlyRent = request.MonthlyRent, Furnishing = request.Furnishing,
+            Description = request.Description?.Trim() ?? "", CreatedAt = now, ModifiedAt = now
         }, _auth.GetCurrentUser()!.Email);
-        return CommandResult.Success("Flat added.");
+        return NoticeSaved.Result("Flat added.", NotifyBuilding("flat added", number, _auth.GetCurrentUser()!.Email));
     }
 
     public CommandResult UpdateFlat(int id, FlatRequest request)
@@ -128,9 +133,10 @@ public sealed class BuildingService : IBuildingService
         _buildings.UpdateFlat(new Flat
         {
             Id = id, BuildingId = flat.BuildingId, Floor = request.Floor.Trim(), Number = number,
-            MonthlyRent = request.MonthlyRent, CreatedAt = flat.CreatedAt, ModifiedAt = Timestamp()
+            MonthlyRent = request.MonthlyRent, Furnishing = request.Furnishing,
+            Description = request.Description?.Trim() ?? "", CreatedAt = flat.CreatedAt, ModifiedAt = Timestamp()
         }, _auth.GetCurrentUser()!.Email);
-        return CommandResult.Success("Flat updated.");
+        return NoticeSaved.Result("Flat updated.", NotifyBuilding("flat updated", number, _auth.GetCurrentUser()!.Email));
     }
 
     public CommandResult DeleteFlat(int id)
@@ -139,8 +145,18 @@ public sealed class BuildingService : IBuildingService
         if (refused != null) return refused;
         if (_buildings.GetFlat(id) == null) return CommandResult.Invalid("Flat was not found.");
         if (_buildings.HasFlatHistory(id)) return CommandResult.Refused("A flat with occupancy or activity history cannot be deleted.");
+        var flat = _buildings.GetFlat(id)!;
         _buildings.DeleteFlat(id);
-        return CommandResult.Success("Flat deleted.");
+        return NoticeSaved.Result("Flat deleted.", NotifyBuilding("flat deleted", flat.Number, _auth.GetCurrentUser()!.Email));
+    }
+
+    private bool NotifyBuilding(string action, string detail, string actorEmail)
+    {
+        var subject = BuildingNotice.Subject(action);
+        var body = BuildingNotice.Body(action, detail);
+        var sent = _notices.SendOwners(subject, body, 0, actorEmail);
+        sent &= _notices.SendAssigned(RoleIds.Manager, subject, body, 0, actorEmail);
+        return sent;
     }
 
     private CommandResult? RequireOwner() => _ownerRule.Check(_auth.GetCurrentUser());
@@ -156,6 +172,7 @@ public sealed class BuildingService : IBuildingService
     private static FlatView ToView(Flat flat) => new()
     {
         Id = flat.Id, Floor = flat.Floor, Number = flat.Number, MonthlyRent = flat.MonthlyRent,
+        Furnishing = flat.Furnishing, Description = flat.Description,
         CreatedAt = flat.CreatedAt, ModifiedAt = flat.ModifiedAt
     };
 }

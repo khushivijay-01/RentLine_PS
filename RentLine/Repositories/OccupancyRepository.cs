@@ -20,7 +20,7 @@ public sealed class OccupancyRepository : IOccupancyRepository
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT f.Id, f.BuildingId, f.Floor, f.Number, f.MonthlyRent, f.CreatedAt, f.ModifiedAt
+            SELECT f.Id, f.BuildingId, f.Floor, f.Number, f.MonthlyRent, f.Furnishing, f.Description, f.CreatedAt, f.ModifiedAt
             FROM Flats f
             WHERE f.BuildingId = $buildingId
                 AND NOT EXISTS (SELECT 1 FROM Stays s WHERE s.FlatId = f.Id AND s.IsCurrent = 1)
@@ -38,8 +38,10 @@ public sealed class OccupancyRepository : IOccupancyRepository
                 Floor = reader.GetString(2),
                 Number = reader.GetString(3),
                 MonthlyRent = decimal.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
-                CreatedAt = reader.GetString(5),
-                ModifiedAt = reader.GetString(6)
+                Furnishing = reader.GetString(5),
+                Description = reader.GetString(6),
+                CreatedAt = reader.GetString(7),
+                ModifiedAt = reader.GetString(8)
             });
         }
         return flats;
@@ -78,7 +80,7 @@ public sealed class OccupancyRepository : IOccupancyRepository
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT f.Number, f.Floor, u.FirstName, u.LastName
+            SELECT s.Id, f.Number, f.Floor, u.FirstName, u.LastName, u.Email, u.Phone, s.MoveIn
             FROM Stays s
             JOIN Flats f ON f.Id = s.FlatId
             JOIN Users u ON u.Id = s.TenantUserId
@@ -92,10 +94,14 @@ public sealed class OccupancyRepository : IOccupancyRepository
         {
             occupancy.Add(new CurrentOccupancy
             {
-                FlatNumber = reader.GetString(0),
-                Floor = reader.GetString(1),
-                TenantFirstName = reader.GetString(2),
-                TenantLastName = reader.GetString(3)
+                StayId = reader.GetInt32(0),
+                FlatNumber = reader.GetString(1),
+                Floor = reader.GetString(2),
+                TenantFirstName = reader.GetString(3),
+                TenantLastName = reader.GetString(4),
+                TenantEmail = reader.GetString(5),
+                TenantPhone = reader.GetString(6),
+                MoveIn = reader.GetString(7)
             });
         }
         return occupancy;
@@ -141,17 +147,16 @@ public sealed class OccupancyRepository : IOccupancyRepository
         return Convert.ToInt32(command.ExecuteScalar()) == 1;
     }
 
-    public bool HasPendingApplication(int flatId, int tenantUserId)
+    public bool HasPendingApplicationForTenant(int tenantUserId)
     {
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT EXISTS(
                 SELECT 1 FROM OccupancyRequests
-                WHERE FlatId = $flatId AND TenantUserId = $tenantUserId
+                WHERE TenantUserId = $tenantUserId
                     AND Kind = $moveInKind AND Status = $pendingStatus)
             """;
-        command.Parameters.AddWithValue("$flatId", flatId);
         command.Parameters.AddWithValue("$tenantUserId", tenantUserId);
         AddMoveInPendingParameters(command);
         return Convert.ToInt32(command.ExecuteScalar()) == 1;
@@ -200,8 +205,8 @@ public sealed class OccupancyRepository : IOccupancyRepository
         applicationCommand.Parameters.AddWithValue("$emergencyContactPhone", request.EmergencyContactPhone.Trim());
         applicationCommand.Parameters.AddWithValue("$occupantsJson", occupantsJson);
         applicationCommand.Parameters.AddWithValue("$occupation", request.Occupation.Trim());
-        applicationCommand.Parameters.AddWithValue("$requestedMoveIn", request.RequestedMoveIn.Trim());
-        applicationCommand.Parameters.AddWithValue("$neededUntil", request.NeededUntil.Trim());
+        applicationCommand.Parameters.AddWithValue("$requestedMoveIn", OccupancyLimits.NormalizeStayDate(request.RequestedMoveIn));
+        applicationCommand.Parameters.AddWithValue("$neededUntil", OccupancyLimits.NormalizeStayDate(request.NeededUntil));
         applicationCommand.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
         applicationCommand.Parameters.AddWithValue("$now", now);
         applicationCommand.Parameters.AddWithValue("$actor", actor);
@@ -357,6 +362,194 @@ public sealed class OccupancyRepository : IOccupancyRepository
         transaction.Commit();
         return OccupancyWriteResult.Success;
     }
+
+    public int InsertMoveOut(int flatId, int tenantUserId, int requestedByUserId, string moveOutDate, string now, string actor)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO OccupancyRequests
+                (FlatId, TenantUserId, RequestedByUserId, Kind, Status, MoveDate, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+            VALUES ($flatId, $tenantUserId, $requestedByUserId, $moveOutKind, $pendingStatus, $moveDate, $now, $now, $actor, $actor);
+            SELECT last_insert_rowid();
+            """;
+        command.Parameters.AddWithValue("$flatId", flatId);
+        command.Parameters.AddWithValue("$tenantUserId", tenantUserId);
+        command.Parameters.AddWithValue("$requestedByUserId", requestedByUserId);
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        command.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
+        command.Parameters.AddWithValue("$moveDate", moveOutDate);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$actor", actor);
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
+    public IReadOnlyList<MoveOutRequest> GetMoveOutRequests(int? requestedByUserId)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT r.Id, r.FlatId, r.TenantUserId, f.Number, f.Floor, u.FirstName, u.LastName, u.Email,
+                requester.Email, r.Status, r.MoveDate, r.DamageAmount, r.DecisionNote, r.CreatedAt
+            FROM OccupancyRequests r
+            JOIN Flats f ON f.Id = r.FlatId
+            JOIN Users u ON u.Id = r.TenantUserId
+            JOIN Users requester ON requester.Id = r.RequestedByUserId
+            WHERE r.Kind = $moveOutKind
+                AND ($requestedByUserId IS NULL OR r.RequestedByUserId = $requestedByUserId)
+            ORDER BY r.CreatedAt DESC, r.Id DESC
+            """;
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        command.Parameters.AddWithValue("$requestedByUserId", requestedByUserId is null ? DBNull.Value : requestedByUserId.Value);
+        using var reader = command.ExecuteReader();
+        var requests = new List<MoveOutRequest>();
+        while (reader.Read()) requests.Add(ReadMoveOut(reader));
+        return requests;
+    }
+
+    public MoveOutRequest? GetMoveOutRequest(int requestId)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT r.Id, r.FlatId, r.TenantUserId, f.Number, f.Floor, u.FirstName, u.LastName, u.Email,
+                requester.Email, r.Status, r.MoveDate, r.DamageAmount, r.DecisionNote, r.CreatedAt
+            FROM OccupancyRequests r
+            JOIN Flats f ON f.Id = r.FlatId
+            JOIN Users u ON u.Id = r.TenantUserId
+            JOIN Users requester ON requester.Id = r.RequestedByUserId
+            WHERE r.Id = $requestId AND r.Kind = $moveOutKind
+            """;
+        command.Parameters.AddWithValue("$requestId", requestId);
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadMoveOut(reader) : null;
+    }
+
+    public bool HasPendingMoveOut(int flatId)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS(
+                SELECT 1 FROM OccupancyRequests
+                WHERE FlatId = $flatId AND Kind = $moveOutKind AND Status = $pendingStatus)
+            """;
+        command.Parameters.AddWithValue("$flatId", flatId);
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        command.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
+        return Convert.ToInt32(command.ExecuteScalar()) == 1;
+    }
+
+    public bool ApproveMoveOut(int requestId, string moveOutDate, string damageAmount, string note, string now, string actor)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE OccupancyRequests
+            SET Status = $approvedStatus, MoveDate = $moveDate, DamageAmount = $damageAmount, DecisionNote = $note,
+                ModifiedAt = $now, ModifiedBy = $actor
+            WHERE Id = $requestId AND Kind = $moveOutKind AND Status = $pendingStatus
+            """;
+        command.Parameters.AddWithValue("$approvedStatus", OccupancyStatuses.Approved);
+        command.Parameters.AddWithValue("$moveDate", moveOutDate);
+        command.Parameters.AddWithValue("$damageAmount", damageAmount);
+        command.Parameters.AddWithValue("$note", note);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$actor", actor);
+        command.Parameters.AddWithValue("$requestId", requestId);
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        command.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    public bool DeclineMoveOut(int requestId, string reason, string now, string actor)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE OccupancyRequests
+            SET Status = $declinedStatus, DecisionNote = $reason, ModifiedAt = $now, ModifiedBy = $actor
+            WHERE Id = $requestId AND Kind = $moveOutKind AND Status = $pendingStatus
+            """;
+        command.Parameters.AddWithValue("$declinedStatus", OccupancyStatuses.Declined);
+        command.Parameters.AddWithValue("$reason", reason);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$actor", actor);
+        command.Parameters.AddWithValue("$requestId", requestId);
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        command.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    public bool WithdrawApplication(int requestId, string now, string actor)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE OccupancyRequests SET Status = $withdrawnStatus, ModifiedAt = $now, ModifiedBy = $actor
+            WHERE Id = $requestId AND Kind = $moveInKind AND Status = $pendingStatus
+            """;
+        command.Parameters.AddWithValue("$withdrawnStatus", OccupancyStatuses.Withdrawn);
+        AddMoveInPendingParameters(command);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$actor", actor);
+        command.Parameters.AddWithValue("$requestId", requestId);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    public bool UpdateMoveOutDate(int requestId, string moveOutDate, string now, string actor)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE OccupancyRequests
+            SET MoveDate = $moveDate, ModifiedAt = $now, ModifiedBy = $actor
+            WHERE Id = $requestId AND Kind = $moveOutKind AND Status = $pendingStatus
+            """;
+        command.Parameters.AddWithValue("$moveDate", moveOutDate);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$actor", actor);
+        command.Parameters.AddWithValue("$requestId", requestId);
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        command.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    public bool WithdrawMoveOut(int requestId, string now, string actor)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE OccupancyRequests
+            SET Status = $withdrawnStatus, ModifiedAt = $now, ModifiedBy = $actor
+            WHERE Id = $requestId AND Kind = $moveOutKind AND Status = $pendingStatus
+            """;
+        command.Parameters.AddWithValue("$withdrawnStatus", OccupancyStatuses.Withdrawn);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$actor", actor);
+        command.Parameters.AddWithValue("$requestId", requestId);
+        command.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        command.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    private static MoveOutRequest ReadMoveOut(SqliteDataReader reader) => new()
+    {
+        RequestId = reader.GetInt32(0),
+        FlatId = reader.GetInt32(1),
+        TenantUserId = reader.GetInt32(2),
+        FlatNumber = reader.GetString(3),
+        Floor = reader.GetString(4),
+        TenantName = $"{reader.GetString(5)} {reader.GetString(6)}".Trim(),
+        TenantEmail = reader.GetString(7),
+        RequestedByEmail = reader.GetString(8),
+        Status = reader.GetString(9),
+        MoveDate = reader.IsDBNull(10) ? null : reader.GetString(10),
+        DamageAmount = reader.IsDBNull(11) ? null : reader.GetString(11),
+        DecisionNote = reader.IsDBNull(12) ? null : reader.GetString(12),
+        CreatedAt = reader.GetString(13)
+    };
 
     private static OccupancyApplication ReadApplication(SqliteDataReader reader) => new()
     {

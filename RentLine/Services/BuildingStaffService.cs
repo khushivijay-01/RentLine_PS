@@ -1,3 +1,4 @@
+using RentLine.EmailTemplates;
 using RentLine.Entities;
 using RentLine.Helpers;
 using RentLine.Models;
@@ -13,6 +14,7 @@ public sealed class BuildingStaffService : IBuildingStaffService
     private readonly IUserRepository _users;
     private readonly IAuthService _auth;
     private readonly BuildingOwnerRule _ownerRule;
+    private readonly NoticeDispatch _notices;
     private readonly IClock _clock;
 
     public BuildingStaffService(
@@ -21,6 +23,7 @@ public sealed class BuildingStaffService : IBuildingStaffService
         IUserRepository users,
         IAuthService auth,
         BuildingOwnerRule ownerRule,
+        NoticeDispatch notices,
         IClock clock)
     {
         _buildings = buildings;
@@ -28,6 +31,7 @@ public sealed class BuildingStaffService : IBuildingStaffService
         _users = users;
         _auth = auth;
         _ownerRule = ownerRule;
+        _notices = notices;
         _clock = clock;
     }
 
@@ -85,9 +89,19 @@ public sealed class BuildingStaffService : IBuildingStaffService
             CreatedBy = actor!.Email,
             ModifiedBy = actor.Email
         });
-        return inserted
-            ? CommandResult.Success($"{RoleNames.NameOf(user.RoleId)} assigned to the building.")
-            : CommandResult.Invalid("This user is already assigned to the building.");
+        if (!inserted) return CommandResult.Invalid("This user is already assigned to the building.");
+        var emailed = _notices.SendUser(
+            user,
+            AccountNotice.Subject("staff assigned"),
+            AccountNotice.Body($"{user.FirstName} {user.LastName}".Trim(), "staff assigned", "You were assigned to the building."),
+            user.Id,
+            actor!.Email);
+        emailed &= _notices.SendOwners(
+            AccountNotice.Subject("staff assigned"),
+            AccountNotice.Body($"{user.FirstName} {user.LastName}".Trim(), "staff assigned", $"{RoleNames.NameOf(user.RoleId)} assigned to the building."),
+            user.Id,
+            actor.Email);
+        return NoticeSaved.Result($"{RoleNames.NameOf(user.RoleId)} assigned to the building.", emailed);
     }
 
     public CommandResult RemoveStaff(int userId)
@@ -102,8 +116,20 @@ public sealed class BuildingStaffService : IBuildingStaffService
         if (!_staff.AssignmentExists(building.Id, userId))
             return CommandResult.Invalid("This user is not assigned to the building.");
 
+        var user = _users.GetById(userId);
         _staff.DeleteAssignment(building.Id, userId);
-        return CommandResult.Success("Staff access removed from the building.");
+        var emailed = _notices.SendUser(
+            user,
+            AccountNotice.Subject("staff removed"),
+            AccountNotice.Body(user == null ? "Staff" : $"{user.FirstName} {user.LastName}".Trim(), "staff removed", "Building staff access was removed."),
+            userId,
+            actor!.Email);
+        emailed &= _notices.SendOwners(
+            AccountNotice.Subject("staff removed"),
+            AccountNotice.Body(user == null ? "Staff" : $"{user.FirstName} {user.LastName}".Trim(), "staff removed", "Building staff access was removed."),
+            userId,
+            actor.Email);
+        return NoticeSaved.Result("Staff access removed from the building.", emailed);
     }
 
     private CommandResult? RequireOwner() => _ownerRule.Check(_auth.GetCurrentUser());

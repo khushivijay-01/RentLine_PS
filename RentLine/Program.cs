@@ -14,6 +14,7 @@ try
 
     var app = AppServices.Create(paths);
     new DatabaseInitializer(app.Connections).CreateTables();
+    app.DueReminders.SendDueReminders();
     return app.Controller.Run(args);
 }
 catch (Exception)

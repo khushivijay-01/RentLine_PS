@@ -10,4 +10,11 @@ public static class OccupancyLimits
     public const int MaximumOccupantAge = 120;
     public const string DateFormat = "yyyy-MM-dd";
     public const string StayDateNotDecided = "NOT_DECIDED";
+    public const string NotDecided = StayDateNotDecided;
+
+    public static string NormalizeStayDate(string? value)
+    {
+        var trimmed = value?.Trim() ?? "";
+        return string.Equals(trimmed, StayDateNotDecided, StringComparison.OrdinalIgnoreCase) ? StayDateNotDecided : trimmed;
+    }
 }
