@@ -1,15 +1,9 @@
-# RentLine
+# RentLine backend
 
-Console application for one building: occupancy, rent ledger, complaints, and the gate.
-
-## Run
-
-Open `RentLine.slnx` in Visual Studio, or run:
+.NET solution for RentLine. Open `RentLine.slnx` in Visual Studio. This folder is its own Git repository, so Git Changes lists backend files only. The React app is in the sibling `FE` folder and has its own Git repository.
 
 ```powershell
 dotnet build RentLine.slnx
 dotnet test RentLine.slnx
-dotnet run --project RentLine
+dotnet run --project RentLine -- swagger
 ```
-
-The program creates `rentline.db` on first run. Login is not built yet, so a run with no command prints usage and exits with code 2.
