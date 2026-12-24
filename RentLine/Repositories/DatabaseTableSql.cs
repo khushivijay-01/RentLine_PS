@@ -2,6 +2,22 @@ namespace RentLine.Repositories;
 
 internal static class DatabaseTableSql
 {
+    public const string LinkRepairsToComplaints = """
+        UPDATE Repairs
+        SET ComplaintId = (
+            SELECT c.Id
+            FROM Complaints c
+            WHERE c.StayId = Repairs.StayId
+              AND c.FlatId = Repairs.FlatId
+              AND c.Category = Repairs.Category
+              AND c.LinkedComplaintId IS NULL
+              AND c.SubmittedAt <= Repairs.CreatedAt
+            ORDER BY c.SubmittedAt DESC, c.Id DESC
+            LIMIT 1
+        )
+        WHERE ComplaintId IS NULL
+        """;
+
     public static string DropTable(string table) => table switch
     {
         "Roles" => "DROP TABLE Roles",
@@ -19,6 +35,7 @@ internal static class DatabaseTableSql
         "GuestApprovals" => "DROP TABLE GuestApprovals",
         "Complaints" => "DROP TABLE Complaints",
         "GateEntries" => "DROP TABLE GateEntries",
+        "VisitorLogs" => "DROP TABLE VisitorLogs",
         "EmailLog" => "DROP TABLE EmailLog",
         "AuditLogs" => "DROP TABLE AuditLogs",
         _ => throw new ArgumentOutOfRangeException(nameof(table))
@@ -41,6 +58,7 @@ internal static class DatabaseTableSql
         "GuestApprovals" => "SELECT COUNT(*) FROM GuestApprovals",
         "Complaints" => "SELECT COUNT(*) FROM Complaints",
         "GateEntries" => "SELECT COUNT(*) FROM GateEntries",
+        "VisitorLogs" => "SELECT COUNT(*) FROM VisitorLogs",
         "EmailLog" => "SELECT COUNT(*) FROM EmailLog",
         "AuditLogs" => "SELECT COUNT(*) FROM AuditLogs",
         _ => throw new ArgumentOutOfRangeException(nameof(table))
@@ -63,6 +81,7 @@ internal static class DatabaseTableSql
         "GuestApprovals" => "PRAGMA table_info(GuestApprovals)",
         "Complaints" => "PRAGMA table_info(Complaints)",
         "GateEntries" => "PRAGMA table_info(GateEntries)",
+        "VisitorLogs" => "PRAGMA table_info(VisitorLogs)",
         "EmailLog" => "PRAGMA table_info(EmailLog)",
         "AuditLogs" => "PRAGMA table_info(AuditLogs)",
         _ => throw new ArgumentOutOfRangeException(nameof(table))
@@ -91,6 +110,24 @@ internal static class DatabaseTableSql
             ("EmailLog", "SentAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE EmailLog ADD COLUMN SentAt TEXT NOT NULL DEFAULT ''",
             ("EmailLog", "Result", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE EmailLog ADD COLUMN Result TEXT NOT NULL DEFAULT ''",
             ("BuildingStaff", "RoleId", "INTEGER NOT NULL DEFAULT 3") => "ALTER TABLE BuildingStaff ADD COLUMN RoleId INTEGER NOT NULL DEFAULT 3",
+            ("Flats", "Furnishing", "TEXT NOT NULL DEFAULT 'UNFURNISHED'") => "ALTER TABLE Flats ADD COLUMN Furnishing TEXT NOT NULL DEFAULT 'UNFURNISHED'",
+            ("Flats", "Description", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE Flats ADD COLUMN Description TEXT NOT NULL DEFAULT ''",
+            ("OccupancyRequests", "MoveDate", "TEXT") => "ALTER TABLE OccupancyRequests ADD COLUMN MoveDate TEXT",
+            ("OccupancyRequests", "DamageAmount", "TEXT") => "ALTER TABLE OccupancyRequests ADD COLUMN DamageAmount TEXT",
+            ("OccupancyRequests", "DecisionNote", "TEXT") => "ALTER TABLE OccupancyRequests ADD COLUMN DecisionNote TEXT",
+            ("LedgerLines", "ChargeLineId", "INTEGER") => "ALTER TABLE LedgerLines ADD COLUMN ChargeLineId INTEGER",
+            ("PaymentReceipts", "Method", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE PaymentReceipts ADD COLUMN Method TEXT NOT NULL DEFAULT ''",
+            ("PaymentReceipts", "Reference", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE PaymentReceipts ADD COLUMN Reference TEXT NOT NULL DEFAULT ''",
+            ("PaymentReceipts", "PaidOn", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE PaymentReceipts ADD COLUMN PaidOn TEXT NOT NULL DEFAULT ''",
+            ("PaymentReceipts", "ReceiptNumber", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE PaymentReceipts ADD COLUMN ReceiptNumber TEXT NOT NULL DEFAULT ''",
+            ("Repairs", "ComplaintId", "INTEGER") => "ALTER TABLE Repairs ADD COLUMN ComplaintId INTEGER",
+            ("GuestApprovals", "StayId", "INTEGER NOT NULL DEFAULT 0") => "ALTER TABLE GuestApprovals ADD COLUMN StayId INTEGER NOT NULL DEFAULT 0",
+            ("GuestApprovals", "TenantUserId", "INTEGER NOT NULL DEFAULT 0") => "ALTER TABLE GuestApprovals ADD COLUMN TenantUserId INTEGER NOT NULL DEFAULT 0",
+            ("GuestApprovals", "Phone", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE GuestApprovals ADD COLUMN Phone TEXT NOT NULL DEFAULT ''",
+            ("Complaints", "LinkedComplaintId", "INTEGER") => "ALTER TABLE Complaints ADD COLUMN LinkedComplaintId INTEGER",
+            ("GateEntries", "Direction", "TEXT NOT NULL DEFAULT 'IN'") => "ALTER TABLE GateEntries ADD COLUMN Direction TEXT NOT NULL DEFAULT 'IN'",
+            ("TenantApplications", "NeededUntil", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE TenantApplications ADD COLUMN NeededUntil TEXT NOT NULL DEFAULT ''",
+            ("TenantApplications", "RequestedMoveIn", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE TenantApplications ADD COLUMN RequestedMoveIn TEXT NOT NULL DEFAULT ''",
 
             ("Roles", "CreatedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE Roles ADD COLUMN CreatedAt TEXT NOT NULL DEFAULT ''",
             ("Roles", "ModifiedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE Roles ADD COLUMN ModifiedAt TEXT NOT NULL DEFAULT ''",
@@ -152,6 +189,10 @@ internal static class DatabaseTableSql
             ("GateEntries", "ModifiedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE GateEntries ADD COLUMN ModifiedAt TEXT NOT NULL DEFAULT ''",
             ("GateEntries", "CreatedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE GateEntries ADD COLUMN CreatedBy TEXT NOT NULL DEFAULT ''",
             ("GateEntries", "ModifiedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE GateEntries ADD COLUMN ModifiedBy TEXT NOT NULL DEFAULT ''",
+            ("VisitorLogs", "CreatedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE VisitorLogs ADD COLUMN CreatedAt TEXT NOT NULL DEFAULT ''",
+            ("VisitorLogs", "ModifiedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE VisitorLogs ADD COLUMN ModifiedAt TEXT NOT NULL DEFAULT ''",
+            ("VisitorLogs", "CreatedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE VisitorLogs ADD COLUMN CreatedBy TEXT NOT NULL DEFAULT ''",
+            ("VisitorLogs", "ModifiedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE VisitorLogs ADD COLUMN ModifiedBy TEXT NOT NULL DEFAULT ''",
             ("EmailLog", "CreatedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE EmailLog ADD COLUMN CreatedAt TEXT NOT NULL DEFAULT ''",
             ("EmailLog", "ModifiedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE EmailLog ADD COLUMN ModifiedAt TEXT NOT NULL DEFAULT ''",
             ("EmailLog", "CreatedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE EmailLog ADD COLUMN CreatedBy TEXT NOT NULL DEFAULT ''",
@@ -198,6 +239,8 @@ internal static class DatabaseTableSql
             ("Complaints", "ModifiedBy") => ConvertSql("Complaints", "ModifiedBy"),
             ("GateEntries", "CreatedBy") => ConvertSql("GateEntries", "CreatedBy"),
             ("GateEntries", "ModifiedBy") => ConvertSql("GateEntries", "ModifiedBy"),
+            ("VisitorLogs", "CreatedBy") => ConvertSql("VisitorLogs", "CreatedBy"),
+            ("VisitorLogs", "ModifiedBy") => ConvertSql("VisitorLogs", "ModifiedBy"),
             ("EmailLog", "CreatedBy") => ConvertSql("EmailLog", "CreatedBy"),
             ("EmailLog", "ModifiedBy") => ConvertSql("EmailLog", "ModifiedBy"),
             ("AuditLogs", "CreatedBy") => ConvertSql("AuditLogs", "CreatedBy"),

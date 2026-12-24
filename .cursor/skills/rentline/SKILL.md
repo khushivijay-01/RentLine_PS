@@ -39,7 +39,7 @@ The user chose rsg-api naming in one solution. Do not switch the folders back to
 - Ledger lines are insert-only. Never update or delete a line. Balance is the sum of lines on that stay.
 - A new stay starts at zero. Previous tenant lines stay on the previous stay.
 - Amounts are `decimal`. The program computes fees and balances. A fee amount on the command is refused.
-- Guard never sees an amount: no rent, charge, payment, deposit, or balance. Guard occupancy is name + flat number.
+- Guard never sees an amount: no rent, charge, payment, deposit, or balance. Guard occupancy is name, phone, and flat number.
 - Tenant sees only their own stay. Another flat's amount is refused (exit 1).
 - Manager sees amounts for the building they run. Manager cannot change the late-fee rule.
 - SQL only in repositories, always parameterized.

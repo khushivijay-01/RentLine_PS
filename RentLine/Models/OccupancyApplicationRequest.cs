@@ -10,4 +10,6 @@ public sealed class OccupancyApplicationRequest
     public string EmergencyContactPhone { get; init; } = "";
     public IReadOnlyList<OtherOccupantRequest> Occupants { get; init; } = [];
     public string Occupation { get; init; } = "";
+    public string NeededUntil { get; init; } = "";
+    public string RequestedMoveIn { get; init; } = "";
 }

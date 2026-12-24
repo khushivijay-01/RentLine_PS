@@ -21,6 +21,8 @@ public sealed class OccupancyApplication
     public string EmergencyContactPhone { get; init; } = "";
     public string OccupantsJson { get; init; } = "[]";
     public string Occupation { get; init; } = "";
+    public string NeededUntil { get; init; } = "";
+    public string RequestedMoveIn { get; init; } = "";
     public string IdentityStatus { get; init; } = "";
     public string? IdentityCheckedAt { get; init; }
     public string? IdentityCheckedBy { get; init; }

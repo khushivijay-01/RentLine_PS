@@ -91,6 +91,9 @@ public sealed class AuthService : IAuthService
         }
 
         _users.MarkVerified(user.Id, Timestamp(), user.Email);
+        var verified = _users.GetById(user.Id);
+        if (verified != null)
+            _notices.SendAccount(verified, "verified", "Your email is verified. You can log in now.");
         return CommandResult.Success("Email verified. You can log in now.");
     }
 
@@ -162,6 +165,7 @@ public sealed class AuthService : IAuthService
             Email = user.Email,
             Role = RoleNames.NameOf(user.RoleId)
         });
+        _notices.SendAccount(user, "logged in", "A login was recorded for this account.");
         return CommandResult.Success(RoleNames.NameOf(user.RoleId));
     }
 
@@ -239,6 +243,7 @@ public sealed class AuthService : IAuthService
             Email = user.Email,
             Role = RoleNames.NameOf(user.RoleId)
         });
+        _notices.SendAccount(user, "logged in", "A login was recorded for this account.");
         return TokenResult.Success(login, "Reset code accepted.");
     }
 
@@ -258,6 +263,8 @@ public sealed class AuthService : IAuthService
         if (!user.Verified)
         {
             _users.MarkVerified(user.Id, Timestamp(), user.Email);
+            user = _users.GetById(user.Id) ?? user;
+            _notices.SendAccount(user, "invitation accepted", "Your invitation was accepted.");
         }
 
         var login = IssueTokens(user);
@@ -267,6 +274,7 @@ public sealed class AuthService : IAuthService
             Email = user.Email,
             Role = RoleNames.NameOf(user.RoleId)
         });
+        _notices.SendAccount(user, "logged in", "A login was recorded for this account.");
         return TokenResult.Success(login, "Invitation accepted.");
     }
 
@@ -285,12 +293,16 @@ public sealed class AuthService : IAuthService
         }
 
         _users.UpdatePassword(user.Id, _passwordHasher.Hash(password), Timestamp(), user.Email);
+        _notices.SendAccount(user, "password updated", "Your password was changed.");
         return CommandResult.Success("Password updated.");
     }
 
     public CommandResult Logout()
     {
+        var user = GetCurrentUser();
         _sessions.Clear();
+        if (user != null)
+            _notices.SendAccount(user, "logged out", "A logout was recorded for this account.");
         return CommandResult.Success("Logged out.");
     }
 

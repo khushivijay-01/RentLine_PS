@@ -22,6 +22,8 @@ public sealed class OccupancyTests
 
         fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
         var application = fixture.Occupancy.Get().Applications.Single();
+        Assert.AreEqual("2026-12-31", application.NeededUntil);
+        Assert.AreEqual("2026-04-01", application.RequestedMoveIn);
         var unverifiedApproval = fixture.Occupancy.ApproveApplication(
             application.RequestId,
             new OccupancyDecisionRequest { MoveInDate = "2026-04-01" });
@@ -48,6 +50,34 @@ public sealed class OccupancyTests
         var tenantView = fixture.Occupancy.Get();
         Assert.AreEqual(1, tenantView.CurrentOccupancy.Count);
         Assert.AreEqual("A-101", tenantView.CurrentOccupancy[0].FlatNumber);
+    }
+
+    [TestMethod]
+    public void TenantApplication_SecondPendingApplication_IsRejected()
+    {
+        using var fixture = CreateOwnerAndTenant();
+        CreateBuildingAndFlat(fixture);
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        fixture.Building.CreateFlat(new FlatRequest { Floor = "2", Number = "B-204", MonthlyRent = 18000 });
+        fixture.Auth.Login("asha@example.com", "Pass1!abcdef");
+        var first = fixture.Occupancy.SubmitApplication(ApplicationRequest());
+        var secondRequest = ApplicationRequest();
+        var second = fixture.Occupancy.SubmitApplication(new OccupancyApplicationRequest
+        {
+            FlatId = 2,
+            DateOfBirth = secondRequest.DateOfBirth,
+            Address = secondRequest.Address,
+            EmergencyContactName = secondRequest.EmergencyContactName,
+            EmergencyContactPhone = secondRequest.EmergencyContactPhone,
+            Occupants = secondRequest.Occupants,
+            Occupation = secondRequest.Occupation,
+            NeededUntil = secondRequest.NeededUntil,
+            RequestedMoveIn = secondRequest.RequestedMoveIn
+        });
+
+        Assert.AreEqual(ExitCode.Success, first.ExitCode);
+        Assert.AreEqual(ExitCode.Refused, second.ExitCode);
+        Assert.AreEqual(1, fixture.Occupancy.Get().Applications.Count);
     }
 
     [TestMethod]
@@ -124,7 +154,60 @@ public sealed class OccupancyTests
     }
 
     [TestMethod]
-    public void AssignedGuardCanSeeOnlyTheFlatAndTenantName()
+    public void CompetingApplications_AssigningOneClosesOtherAndOccupiedFlatCannotBeDeleted()
+    {
+        using var fixture = CreateOwnerAndTenant();
+        fixture.SignupAndVerify(new SignupRequest
+        {
+            FirstName = "Mina",
+            LastName = "Patel",
+            Email = "mina@example.com",
+            Phone = "9987654321",
+            Password = "Pass1!abcdef"
+        });
+        CreateBuildingAndFlat(fixture);
+
+        fixture.Auth.Login("asha@example.com", "Pass1!abcdef");
+        var availableFlat = fixture.Occupancy.Get().AvailableFlats.Single();
+        var firstSubmission = fixture.Occupancy.SubmitApplication(ApplicationRequest());
+        fixture.Auth.Login("mina@example.com", "Pass1!abcdef");
+        var secondSubmission = fixture.Occupancy.SubmitApplication(ApplicationRequest());
+
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        var applications = fixture.Occupancy.Get().Applications;
+        var first = applications.Single(item => item.TenantEmail == "asha@example.com");
+        var second = applications.Single(item => item.TenantEmail == "mina@example.com");
+        fixture.Occupancy.MarkIdentityChecked(first.RequestId, new IdentityCheckRequest
+        {
+            Verified = true,
+            Note = "Checked in person."
+        });
+        fixture.Occupancy.MarkIdentityChecked(second.RequestId, new IdentityCheckRequest
+        {
+            Verified = true,
+            Note = "Checked in person."
+        });
+        var approval = fixture.Occupancy.ApproveApplication(
+            first.RequestId,
+            new OccupancyDecisionRequest { MoveInDate = "2026-04-01" });
+        var finalApplications = fixture.Occupancy.Get().Applications;
+        var deleteOccupiedFlat = fixture.Building.DeleteFlat(1);
+
+        Assert.AreEqual(ExitCode.Success, firstSubmission.ExitCode);
+        Assert.AreEqual(ExitCode.Success, secondSubmission.ExitCode);
+        Assert.AreEqual("SEMI_FURNISHED", availableFlat.Furnishing);
+        Assert.AreEqual("Balcony and wardrobes included.", availableFlat.Description);
+        Assert.AreEqual(ExitCode.Success, approval.ExitCode);
+        Assert.AreEqual(1, fixture.Occupancy.Get().CurrentOccupancy.Count);
+        Assert.AreEqual("APPROVED", finalApplications.Single(item => item.RequestId == first.RequestId).Status);
+        Assert.AreEqual("DECLINED", finalApplications.Single(item => item.RequestId == second.RequestId).Status);
+        Assert.AreEqual("Flat was assigned to another tenant.", finalApplications.Single(item => item.RequestId == second.RequestId).DecisionNote);
+        Assert.AreEqual(ExitCode.Refused, deleteOccupiedFlat.ExitCode);
+        Assert.AreEqual("A flat with occupancy or activity history cannot be deleted.", deleteOccupiedFlat.Message);
+    }
+
+    [TestMethod]
+    public void AssignedGuardCanSeeFlatTenantNameAndPhone()
     {
         using var fixture = CreateOwnerAndTenant();
         fixture.SignupAndVerify(new SignupRequest
@@ -139,6 +222,14 @@ public sealed class OccupancyTests
         fixture.Roles.ChangeRole("guard@example.com", RoleNames.Guard);
         CreateBuildingAndFlat(fixture);
         fixture.BuildingStaff.AssignStaff(new BuildingStaffRequest { Email = "guard@example.com" });
+        fixture.Building.CreateFlat(new FlatRequest
+        {
+            Floor = "1",
+            Number = "A-102",
+            MonthlyRent = 19000,
+            Furnishing = "UNFURNISHED",
+            Description = "Corner flat."
+        });
         fixture.Occupancy.DirectAssign(new DirectTenantAssignmentRequest
         {
             FlatId = 1,
@@ -156,8 +247,40 @@ public sealed class OccupancyTests
         Assert.AreEqual(1, result.CurrentOccupancy.Count);
         Assert.AreEqual("A-101", result.CurrentOccupancy[0].FlatNumber);
         Assert.AreEqual("Asha Menon", result.CurrentOccupancy[0].TenantName);
+        Assert.AreEqual("9123456780", result.CurrentOccupancy[0].TenantPhone);
+        Assert.IsNull(result.CurrentOccupancy[0].TenantEmail);
+        Assert.IsNull(result.CurrentOccupancy[0].LastPaymentDate);
+        Assert.AreEqual(1, result.VacantFlats.Count);
+        Assert.AreEqual("A-102", result.VacantFlats[0].Number);
+        Assert.AreEqual("1", result.VacantFlats[0].Floor);
+        Assert.IsTrue(responseJson.Contains("TenantPhone", StringComparison.Ordinal));
         Assert.IsFalse(responseJson.Contains("TenantEmail", StringComparison.Ordinal));
+        Assert.IsFalse(responseJson.Contains("LastPaymentDate", StringComparison.Ordinal));
         Assert.IsFalse(responseJson.Contains("MonthlyRent", StringComparison.Ordinal));
+        Assert.IsFalse(responseJson.Contains("19000", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void UnassignedGuardCannotSeeVacantFlats()
+    {
+        using var fixture = CreateOwnerAndTenant();
+        fixture.SignupAndVerify(new SignupRequest
+        {
+            FirstName = "Dev",
+            LastName = "Rao",
+            Email = "guard@example.com",
+            Phone = "9987654321",
+            Password = "Pass1!abcdef"
+        });
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        fixture.Roles.ChangeRole("guard@example.com", RoleNames.Guard);
+        CreateBuildingAndFlat(fixture);
+
+        fixture.Auth.Login("guard@example.com", "Pass1!abcdef");
+        var result = fixture.Occupancy.Get();
+
+        Assert.AreEqual(ExitCode.Refused, result.ExitCode);
+        Assert.AreEqual(0, result.VacantFlats.Count);
     }
 
     private static AuthFixture CreateOwnerAndTenant()
@@ -180,7 +303,14 @@ public sealed class OccupancyTests
             FeeType = "FIXED",
             FeeAmount = 500
         });
-        fixture.Building.CreateFlat(new FlatRequest { Floor = "1", Number = "A-101", MonthlyRent = 18000 });
+        fixture.Building.CreateFlat(new FlatRequest
+        {
+            Floor = "1",
+            Number = "A-101",
+            MonthlyRent = 18000,
+            Furnishing = "SEMI_FURNISHED",
+            Description = "Balcony and wardrobes included."
+        });
     }
 
     private static OccupancyApplicationRequest ApplicationRequest(string? tenantEmail = null) => new()
@@ -192,6 +322,8 @@ public sealed class OccupancyTests
         EmergencyContactName = "Ravi Menon",
         EmergencyContactPhone = "9123456789",
         Occupants = [new OtherOccupantRequest { Name = "Kiran Menon", Relationship = "Sibling", Age = 24 }],
-        Occupation = "Designer"
+        Occupation = "Designer",
+        NeededUntil = "2026-12-31",
+        RequestedMoveIn = "2026-04-01"
     };
 }

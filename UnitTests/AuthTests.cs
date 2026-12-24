@@ -98,6 +98,8 @@ public sealed class AuthTests
         Assert.AreEqual(ExitCode.Success, verify.ExitCode);
         Assert.AreEqual(ExitCode.Success, login.ExitCode);
         Assert.AreEqual(RoleNames.Owner, login.Message);
+        Assert.IsTrue(fixture.Email.Sent.Any(mail => mail.Subject.Contains("verified")));
+        Assert.IsTrue(fixture.Email.Sent.Any(mail => mail.Subject.Contains("logged in")));
     }
 
     [TestMethod]

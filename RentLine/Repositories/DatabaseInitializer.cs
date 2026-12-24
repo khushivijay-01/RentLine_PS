@@ -9,7 +9,7 @@ public sealed class DatabaseInitializer
     [
         "Roles", "Users", "Buildings", "BuildingStaff", "Flats", "Stays", "OccupancyRequests", "TenantApplications",
         "LedgerLines", "PaymentReceipts", "Repairs", "RepairAssignments", "GuestApprovals",
-        "Complaints", "GateEntries", "EmailLog", "AuditLogs"
+        "Complaints", "GateEntries", "VisitorLogs", "EmailLog", "AuditLogs"
     ];
 
     private readonly SqliteConnectionFactory _connections;
@@ -28,6 +28,13 @@ public sealed class DatabaseInitializer
         UpgradeUsersTable(connection);
         UpgradeEmailLogTable(connection);
         AddAuditColumns(connection);
+        UpgradeWorkflowTables(connection);
+        Execute(connection, """
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_Ledger_ChargeStayPeriod
+                ON LedgerLines(StayId, Period) WHERE Type = 'CHARGE' AND Period IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_Ledger_LateFeeCharge
+                ON LedgerLines(ChargeLineId) WHERE Type = 'LATE_FEE' AND ChargeLineId IS NOT NULL;
+            """);
         MigrateUsersRoleToRoleId(connection);
         MigrateBuildingStaffRoleToRoleId(connection);
         MigrateActorColumnsToEmail(connection);
@@ -100,6 +107,35 @@ public sealed class DatabaseInitializer
         AddColumnIfMissing(connection, "Users", "RefreshTokenExpiry", "TEXT");
         AddColumnIfMissing(connection, "Users", "ResetToken", "TEXT");
         AddColumnIfMissing(connection, "Users", "ResetExpiry", "TEXT");
+    }
+
+    private static void UpgradeWorkflowTables(SqliteConnection connection)
+    {
+        AddColumnIfMissing(connection, "Flats", "Furnishing", "TEXT NOT NULL DEFAULT 'UNFURNISHED'");
+        AddColumnIfMissing(connection, "Flats", "Description", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "OccupancyRequests", "MoveDate", "TEXT");
+        AddColumnIfMissing(connection, "OccupancyRequests", "DamageAmount", "TEXT");
+        AddColumnIfMissing(connection, "OccupancyRequests", "DecisionNote", "TEXT");
+        AddColumnIfMissing(connection, "LedgerLines", "ChargeLineId", "INTEGER");
+        AddColumnIfMissing(connection, "PaymentReceipts", "Method", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "PaymentReceipts", "Reference", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "PaymentReceipts", "PaidOn", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "PaymentReceipts", "ReceiptNumber", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "Repairs", "ComplaintId", "INTEGER");
+        AddColumnIfMissing(connection, "GuestApprovals", "StayId", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "GuestApprovals", "TenantUserId", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "GuestApprovals", "Phone", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "Complaints", "LinkedComplaintId", "INTEGER");
+        AddColumnIfMissing(connection, "GateEntries", "Direction", "TEXT NOT NULL DEFAULT 'IN'");
+        AddColumnIfMissing(connection, "TenantApplications", "NeededUntil", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "TenantApplications", "RequestedMoveIn", "TEXT NOT NULL DEFAULT ''");
+        Execute(connection, DatabaseTableSql.LinkRepairsToComplaints);
+        Execute(connection, """
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_Ledger_ChargeStayPeriod
+                ON LedgerLines(StayId, Period) WHERE Type = 'CHARGE' AND Period IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_Ledger_LateFeeCharge
+                ON LedgerLines(ChargeLineId) WHERE Type = 'LATE_FEE' AND ChargeLineId IS NOT NULL;
+            """);
     }
 
     private static void UpgradeEmailLogTable(SqliteConnection connection)

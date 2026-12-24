@@ -65,7 +65,7 @@ public sealed class BuildingRepository : IBuildingRepository
     {
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, BuildingId, Floor, Number, MonthlyRent, CreatedAt, ModifiedAt FROM Flats WHERE BuildingId = $buildingId";
+        command.CommandText = "SELECT Id, BuildingId, Floor, Number, MonthlyRent, Furnishing, Description, CreatedAt, ModifiedAt FROM Flats WHERE BuildingId = $buildingId";
         command.Parameters.AddWithValue("$buildingId", buildingId);
         using var reader = command.ExecuteReader();
         var flats = new List<Flat>();
@@ -77,7 +77,7 @@ public sealed class BuildingRepository : IBuildingRepository
     {
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, BuildingId, Floor, Number, MonthlyRent, CreatedAt, ModifiedAt FROM Flats WHERE Id = $id";
+        command.CommandText = "SELECT Id, BuildingId, Floor, Number, MonthlyRent, Furnishing, Description, CreatedAt, ModifiedAt FROM Flats WHERE Id = $id";
         command.Parameters.AddWithValue("$id", id);
         using var reader = command.ExecuteReader();
         return reader.Read() ? ReadFlat(reader) : null;
@@ -115,8 +115,8 @@ public sealed class BuildingRepository : IBuildingRepository
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO Flats (BuildingId, Floor, Number, MonthlyRent, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
-            VALUES ($buildingId, $floor, $number, $rent, $now, $now, $actor, $actor);
+            INSERT INTO Flats (BuildingId, Floor, Number, MonthlyRent, Furnishing, Description, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+            VALUES ($buildingId, $floor, $number, $rent, $furnishing, $description, $now, $now, $actor, $actor);
             SELECT last_insert_rowid();
             """;
         AddFlatParameters(command, flat);
@@ -129,7 +129,7 @@ public sealed class BuildingRepository : IBuildingRepository
     {
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE Flats SET Floor = $floor, Number = $number, MonthlyRent = $rent, ModifiedAt = $modifiedAt, ModifiedBy = $actor WHERE Id = $id";
+        command.CommandText = "UPDATE Flats SET Floor = $floor, Number = $number, MonthlyRent = $rent, Furnishing = $furnishing, Description = $description, ModifiedAt = $modifiedAt, ModifiedBy = $actor WHERE Id = $id";
         AddFlatParameters(command, flat);
         command.Parameters.AddWithValue("$id", flat.Id);
         command.Parameters.AddWithValue("$modifiedAt", flat.ModifiedAt);
@@ -158,7 +158,8 @@ public sealed class BuildingRepository : IBuildingRepository
     {
         Id = reader.GetInt32(0), BuildingId = reader.GetInt32(1), Floor = reader.GetString(2),
         Number = reader.GetString(3), MonthlyRent = decimal.Parse(reader.GetString(4), System.Globalization.CultureInfo.InvariantCulture),
-        CreatedAt = reader.GetString(5), ModifiedAt = reader.GetString(6)
+        Furnishing = reader.GetString(5), Description = reader.GetString(6),
+        CreatedAt = reader.GetString(7), ModifiedAt = reader.GetString(8)
     };
 
     private static void AddBuildingParameters(SqliteCommand command, Building building)
@@ -177,5 +178,7 @@ public sealed class BuildingRepository : IBuildingRepository
         command.Parameters.AddWithValue("$floor", flat.Floor);
         command.Parameters.AddWithValue("$number", flat.Number);
         command.Parameters.AddWithValue("$rent", flat.MonthlyRent.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$furnishing", flat.Furnishing);
+        command.Parameters.AddWithValue("$description", flat.Description);
     }
 }

@@ -13,20 +13,13 @@ public sealed class FakeEmailSender : IEmailSender
         return ShouldSucceed;
     }
 
-    public string LastToken()
-    {
-        var body = Sent[^1].Body;
-        return CodeAfter("verification code is ");
-    }
+    public string LastToken() => CodeAfter("verification code is ");
 
-    public string LastInviteCode()
-    {
-        return CodeAfter("invitation code is ");
-    }
+    public string LastInviteCode() => CodeAfter("invitation code is ");
 
     private string CodeAfter(string marker)
     {
-        var body = Sent[^1].Body;
+        var body = Sent.Last(email => email.Body.Contains(marker, StringComparison.Ordinal)).Body;
         var start = body.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
         var end = body.IndexOf('.', start);
         return body[start..end];

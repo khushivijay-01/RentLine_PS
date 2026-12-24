@@ -11,6 +11,7 @@ public sealed class BuildingValidator
         if (request.Name.Trim().Length > BuildingLimits.MaximumNameLength) return CommandResult.Invalid("Building name cannot exceed 100 characters.");
         if (string.IsNullOrWhiteSpace(request.TimeZone)) return CommandResult.Invalid("Time zone is required.");
         if (request.TimeZone.Trim().Length > BuildingLimits.MaximumTimeZoneLength) return CommandResult.Invalid("Time zone cannot exceed 100 characters.");
+        if (!BuildingBillingCalendar.IsValidTimeZone(request.TimeZone.Trim())) return CommandResult.Invalid("Enter a valid time zone identifier.");
         if (request.DueDay < BuildingLimits.MinimumDueDay || request.DueDay > BuildingLimits.MaximumDueDay)
             return CommandResult.Invalid("Due day must be between 1 and 28.");
         if (request.GraceDays < BuildingLimits.MinimumGraceDays || request.GraceDays > BuildingLimits.MaximumGraceDays)
@@ -30,6 +31,10 @@ public sealed class BuildingValidator
         if (string.IsNullOrWhiteSpace(request.Number)) return CommandResult.Invalid("Flat number is required.");
         if (request.MonthlyRent <= 0) return CommandResult.Invalid("Monthly rent must be greater than zero.");
         if (request.Number.Trim().Length > BuildingLimits.MaximumFlatFieldLength) return CommandResult.Invalid("Flat number cannot exceed 32 characters.");
+        if (request.Furnishing is not (BuildingLimits.FlatUnfurnished or BuildingLimits.FlatSemiFurnished or BuildingLimits.FlatFullyFurnished))
+            return CommandResult.Invalid("Choose a valid furnishing type.");
+        if ((request.Description?.Length ?? 0) > BuildingLimits.MaximumFlatDescriptionLength)
+            return CommandResult.Invalid($"Flat description cannot exceed {BuildingLimits.MaximumFlatDescriptionLength} characters.");
         return null;
     }
 }

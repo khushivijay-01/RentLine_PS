@@ -19,7 +19,7 @@ Source of truth for commands, money, notices, tables, and the 56 scenarios.
 
 **Manager** — move-in and move-out, record deposit, monthly charges, payments, adjustments with a reason, see building amounts, receive maintenance email, assign worker/flat/time. Does not change late-fee rule, does not approve move-out, does not open another building.
 
-**Guard** — current tenant name and flat, complaint email with no amount, check in approved guest for today, check in worker only when a repair is assigned for that flat today. Does not create a repair, record a payment, or move a tenant.
+**Guard** — current tenant name, phone, and flat, complaint email with no amount, check in approved guest for today, check in worker only when a repair is assigned for that flat today. Does not create a repair, record a payment, or move a tenant.
 
 ## Modules
 
@@ -99,7 +99,7 @@ Kind is `GUEST` or `WORKER`.
 3. Amount is shown to tenant (own flat) and owner (every flat).
 4. Amount means monthly rent, charges, payments, deposit, late fee, and balance.
 5. Manager sees amounts for the building they run. Manager cannot change the fee the owner set.
-6. Guard sees tenant name and flat number. Guard is not shown an amount.
+6. Guard sees tenant name, tenant phone, and flat number. Guard is not shown an amount.
 7. Tenant asking for another flat's amount is refused.
 8. A money line is inserted and never edited. Balance is the sum of lines on that stay.
 9. A new stay starts at zero. Previous tenant lines stay on the previous stay.
@@ -158,7 +158,7 @@ Users, Buildings, BuildingStaff, Flats, Stays, LedgerLines, PaymentReceipts, Rep
 
 Access and setup: 1 owner creates building and B-204. 2 owner assigns manager and guard. 3 another owner refused, exit 1. 4 manager cannot change late-fee rule. 5 tenant cannot assign staff. 6 guard asking for statement refused.
 
-Occupancy: 7 manager moves tenant into vacant flat. 8 second current tenant rejected. 9 move out then new tenant in. 10 tenant cannot move self. 11 guard list is name and flat only. 12 new tenant cannot read previous stay. 13 previous tenant can still read own statement. 14 deposit is a line on the new stay only.
+Occupancy: 7 manager moves tenant into vacant flat. 8 second current tenant rejected. 9 move out then new tenant in. 10 tenant cannot move self. 11 guard list is name, phone, and flat only. 12 new tenant cannot read previous stay. 13 previous tenant can still read own statement. 14 deposit is a line on the new stay only.
 
 Ledger: 15 April rent run charges every occupied flat once. 16 vacant not charged. 17 second April run adds nothing. 18 payment 10000 leaves 18000 charge unchanged. 19 balance equals sum of lines. 20 payment applies to oldest open charge. 21 same idempotency key returns same receipt. 22 new key records second payment. 23 adjustment without reason rejected. 24 tenant of A refused for B statement. 25 payment emails tenant and owner. 26 guard is not a payment-email recipient.
 

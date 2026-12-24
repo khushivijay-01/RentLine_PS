@@ -34,6 +34,15 @@ public sealed class AuthNoticeSender
         Log(RoleNames.NameOf(user.RoleId), user.Email, PasswordResetNotice.Subject, body, user.Id, sent, user.Email);
     }
 
+    public bool SendAccount(User user, string action, string detail)
+    {
+        var subject = AccountNotice.Subject(action);
+        var body = AccountNotice.Body($"{user.FirstName} {user.LastName}".Trim(), action, detail);
+        var sent = _emailSender.Send(user.Email, subject, body);
+        Log(RoleNames.NameOf(user.RoleId), user.Email, subject, body, user.Id, sent, user.Email);
+        return sent;
+    }
+
     private void Log(string role, string email, string subject, string body, int userId, bool sent, string actor)
     {
         _emailLog.Insert(role, email, subject, body, userId, _clock.UtcNow.ToString("O"), EmailSendStatus.From(sent), actor);
