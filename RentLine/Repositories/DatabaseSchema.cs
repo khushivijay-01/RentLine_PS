@@ -5,12 +5,33 @@ public static class DatabaseSchema
     public const int Version = 1;
 
     public const string CreateTables = """
+        CREATE TABLE IF NOT EXISTS Roles (
+            Id INTEGER PRIMARY KEY,
+            Name TEXT NOT NULL UNIQUE,
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS Users (
             Id INTEGER PRIMARY KEY,
-            Name TEXT NOT NULL,
+            FirstName TEXT NOT NULL,
+            LastName TEXT NOT NULL,
             Email TEXT NOT NULL UNIQUE,
+            Phone TEXT NOT NULL,
             PasswordHash TEXT NOT NULL,
-            Role TEXT NOT NULL
+            RoleId INTEGER NOT NULL,
+            Verified INTEGER NOT NULL,
+            VerificationToken TEXT,
+            VerificationExpiry TEXT,
+            RefreshToken TEXT,
+            RefreshTokenExpiry TEXT,
+            ResetToken TEXT,
+            ResetExpiry TEXT,
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS Buildings (
             Id INTEGER PRIMARY KEY,
@@ -19,23 +40,33 @@ public static class DatabaseSchema
             DueDay INTEGER NOT NULL,
             GraceDays INTEGER NOT NULL,
             FeeType TEXT NOT NULL,
-            FeeAmount TEXT NOT NULL
+            FeeAmount TEXT NOT NULL,
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS BuildingStaff (
             BuildingId INTEGER NOT NULL,
             UserId INTEGER NOT NULL,
-            Role TEXT NOT NULL,
-            PRIMARY KEY (BuildingId, UserId),
-            FOREIGN KEY (BuildingId) REFERENCES Buildings(Id),
-            FOREIGN KEY (UserId) REFERENCES Users(Id)
+            RoleId INTEGER NOT NULL,
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL,
+            PRIMARY KEY (BuildingId, UserId)
         );
         CREATE TABLE IF NOT EXISTS Flats (
             Id INTEGER PRIMARY KEY,
             BuildingId INTEGER NOT NULL,
+            Floor TEXT NOT NULL,
             Number TEXT NOT NULL,
             MonthlyRent TEXT NOT NULL,
-            UNIQUE (BuildingId, Number),
-            FOREIGN KEY (BuildingId) REFERENCES Buildings(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL,
+            UNIQUE (BuildingId, Number)
         );
         CREATE TABLE IF NOT EXISTS Stays (
             Id INTEGER PRIMARY KEY,
@@ -44,12 +75,41 @@ public static class DatabaseSchema
             MoveIn TEXT NOT NULL,
             MoveOut TEXT,
             IsCurrent INTEGER NOT NULL,
-            FOREIGN KEY (FlatId) REFERENCES Flats(Id),
-            FOREIGN KEY (TenantUserId) REFERENCES Users(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
-        CREATE UNIQUE INDEX IF NOT EXISTS UX_Stays_OneCurrentPerFlat
-            ON Stays (FlatId)
-            WHERE IsCurrent = 1;
+        CREATE TABLE IF NOT EXISTS OccupancyRequests (
+            Id INTEGER PRIMARY KEY,
+            FlatId INTEGER NOT NULL,
+            TenantUserId INTEGER,
+            RequestedByUserId INTEGER NOT NULL,
+            Kind TEXT NOT NULL,
+            Status TEXT NOT NULL,
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS TenantApplications (
+            RequestId INTEGER PRIMARY KEY,
+            DateOfBirth TEXT NOT NULL,
+            Address TEXT NOT NULL,
+            EmergencyContactName TEXT NOT NULL,
+            EmergencyContactPhone TEXT NOT NULL,
+            OccupantsJson TEXT NOT NULL,
+            Occupation TEXT NOT NULL,
+            IdentityStatus TEXT NOT NULL,
+            IdentityCheckedAt TEXT,
+            IdentityCheckedBy TEXT,
+            IdentityNote TEXT,
+            DecisionNote TEXT,
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS LedgerLines (
             Id INTEGER PRIMARY KEY,
             StayId INTEGER NOT NULL,
@@ -57,38 +117,22 @@ public static class DatabaseSchema
             Amount TEXT NOT NULL,
             Period TEXT,
             Reason TEXT,
-            ChargeId INTEGER,
             PostedByUserId INTEGER NOT NULL,
             PostedAt TEXT NOT NULL,
-            FOREIGN KEY (StayId) REFERENCES Stays(Id),
-            FOREIGN KEY (ChargeId) REFERENCES LedgerLines(Id),
-            FOREIGN KEY (PostedByUserId) REFERENCES Users(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
-        CREATE UNIQUE INDEX IF NOT EXISTS UX_LedgerLines_OneChargePerStayPeriod
-            ON LedgerLines (StayId, Period)
-            WHERE Type = 'CHARGE';
-        CREATE UNIQUE INDEX IF NOT EXISTS UX_LedgerLines_OneLateFeePerCharge
-            ON LedgerLines (ChargeId)
-            WHERE Type = 'LATE_FEE';
-        CREATE TRIGGER IF NOT EXISTS TR_LedgerLines_NoUpdate
-        BEFORE UPDATE ON LedgerLines
-        BEGIN
-            SELECT RAISE(ABORT, 'Ledger lines are insert-only.');
-        END;
-        CREATE TRIGGER IF NOT EXISTS TR_LedgerLines_NoDelete
-        BEFORE DELETE ON LedgerLines
-        BEGIN
-            SELECT RAISE(ABORT, 'Ledger lines are insert-only.');
-        END;
         CREATE TABLE IF NOT EXISTS PaymentReceipts (
             Id INTEGER PRIMARY KEY,
             StayId INTEGER NOT NULL,
             Amount TEXT NOT NULL,
-            PaymentDate TEXT NOT NULL,
-            Method TEXT NOT NULL,
-            Reference TEXT NOT NULL,
             IdempotencyKey TEXT NOT NULL UNIQUE,
-            FOREIGN KEY (StayId) REFERENCES Stays(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS Repairs (
             Id INTEGER PRIMARY KEY,
@@ -97,8 +141,10 @@ public static class DatabaseSchema
             Category TEXT NOT NULL,
             Priority TEXT,
             Status TEXT NOT NULL,
-            FOREIGN KEY (StayId) REFERENCES Stays(Id),
-            FOREIGN KEY (FlatId) REFERENCES Flats(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS RepairAssignments (
             Id INTEGER PRIMARY KEY,
@@ -107,14 +153,20 @@ public static class DatabaseSchema
             Phone TEXT NOT NULL,
             FlatNumber TEXT NOT NULL,
             ScheduledAt TEXT NOT NULL,
-            FOREIGN KEY (RepairId) REFERENCES Repairs(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS GuestApprovals (
             Id INTEGER PRIMARY KEY,
             FlatId INTEGER NOT NULL,
             GuestName TEXT NOT NULL,
             Date TEXT NOT NULL,
-            FOREIGN KEY (FlatId) REFERENCES Flats(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS Complaints (
             Id INTEGER PRIMARY KEY,
@@ -124,8 +176,10 @@ public static class DatabaseSchema
             Description TEXT NOT NULL,
             Status TEXT NOT NULL,
             SubmittedAt TEXT NOT NULL,
-            FOREIGN KEY (StayId) REFERENCES Stays(Id),
-            FOREIGN KEY (FlatId) REFERENCES Flats(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS GateEntries (
             Id INTEGER PRIMARY KEY,
@@ -135,18 +189,24 @@ public static class DatabaseSchema
             Kind TEXT NOT NULL,
             EnteredAt TEXT NOT NULL,
             GuardUserId INTEGER NOT NULL,
-            FOREIGN KEY (BuildingId) REFERENCES Buildings(Id),
-            FOREIGN KEY (FlatId) REFERENCES Flats(Id),
-            FOREIGN KEY (GuardUserId) REFERENCES Users(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS EmailLog (
             Id INTEGER PRIMARY KEY,
             RecipientRole TEXT NOT NULL,
             RecipientEmail TEXT NOT NULL,
             Subject TEXT NOT NULL,
+            Body TEXT NOT NULL,
             RelatedId INTEGER,
             SentAt TEXT NOT NULL,
-            Result TEXT NOT NULL
+            Result TEXT NOT NULL,
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS AuditLogs (
             Id INTEGER PRIMARY KEY,
@@ -154,7 +214,14 @@ public static class DatabaseSchema
             Action TEXT NOT NULL,
             RecordId INTEGER,
             At TEXT NOT NULL,
-            FOREIGN KEY (UserId) REFERENCES Users(Id)
+            CreatedAt TEXT NOT NULL,
+            ModifiedAt TEXT NOT NULL,
+            CreatedBy TEXT NOT NULL,
+            ModifiedBy TEXT NOT NULL
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_Stays_CurrentFlat
+            ON Stays(FlatId) WHERE IsCurrent = 1;
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_Stays_CurrentTenant
+            ON Stays(TenantUserId) WHERE IsCurrent = 1;
         """;
 }

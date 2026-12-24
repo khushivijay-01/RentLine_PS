@@ -1,0 +1,41 @@
+using RentLine.EmailTemplates;
+using RentLine.Entities;
+using RentLine.Helpers;
+using RentLine.Repositories;
+using RentLine.Services.Interfaces;
+
+namespace RentLine.Services;
+
+public sealed class AuthNoticeSender
+{
+    private readonly IEmailSender _emailSender;
+    private readonly IEmailLogRepository _emailLog;
+    private readonly IClock _clock;
+
+    public AuthNoticeSender(IEmailSender emailSender, IEmailLogRepository emailLog, IClock clock)
+    {
+        _emailSender = emailSender;
+        _emailLog = emailLog;
+        _clock = clock;
+    }
+
+    public bool SendVerification(int userId, string role, string email, string firstName, string token)
+    {
+        var body = VerificationNotice.Body(firstName, token);
+        var sent = _emailSender.Send(email, VerificationNotice.Subject, body);
+        Log(role, email, VerificationNotice.Subject, body, userId, sent, email);
+        return sent;
+    }
+
+    public void SendReset(User user, string code)
+    {
+        var body = PasswordResetNotice.Body(user.FirstName, code);
+        var sent = _emailSender.Send(user.Email, PasswordResetNotice.Subject, body);
+        Log(RoleNames.NameOf(user.RoleId), user.Email, PasswordResetNotice.Subject, body, user.Id, sent, user.Email);
+    }
+
+    private void Log(string role, string email, string subject, string body, int userId, bool sent, string actor)
+    {
+        _emailLog.Insert(role, email, subject, body, userId, _clock.UtcNow.ToString("O"), EmailSendStatus.From(sent), actor);
+    }
+}
