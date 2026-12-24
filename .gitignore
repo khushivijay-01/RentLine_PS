@@ -13,7 +13,12 @@ obj/
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
 rentline.db
+rentline.session
+rentline-outbox.txt
+rentline-jwt.local
+rentline-smtp.local
 
 ## IDE
 .vs/
