@@ -144,8 +144,8 @@ Users, Buildings, BuildingStaff, Flats, Stays, LedgerLines, PaymentReceipts, Rep
 - BuildingStaff: building, user, MANAGER or GUARD
 - Flats: building, flat number, monthly rent
 - Stays: flat, tenant, move-in, move-out, whether current
-- LedgerLines: stay, type, amount, period, reason, who posted it, when
-- PaymentReceipts: stay, amount, idempotency key (unique)
+- LedgerLines: stay, type, amount, period, reason, charge id, who posted it, when
+- PaymentReceipts: stay, amount, payment date, method, reference, idempotency key (unique)
 - Repairs: stay, flat, category, priority, status
 - RepairAssignments: repair, worker name, phone, flat number, scheduled time
 - GuestApprovals: flat, guest name, date

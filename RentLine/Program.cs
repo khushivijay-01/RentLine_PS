@@ -1,8 +1,15 @@
 ﻿using RentLine.Controllers;
-using RentLine.Repositories;
+using RentLine.Extensions;
+using RentLine.Helpers;
 
-var databasePath = Path.Combine(AppContext.BaseDirectory, "rentline.db");
-var connections = new SqliteConnectionFactory(databasePath);
-new DatabaseInitializer(connections).CreateTables();
-
-return RentLineController.Run(args);
+try
+{
+    var initializer = DatabaseStartup.CreateInitializer();
+    initializer.CreateTables();
+    return RentLineController.Run(args);
+}
+catch (Exception)
+{
+    Console.WriteLine("The database could not be prepared.");
+    return ExitCode.Refused;
+}

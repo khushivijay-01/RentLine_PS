@@ -26,7 +26,7 @@ The user chose rsg-api naming in one solution. Do not switch the folders back to
 - Folders: `Controllers`, `Services`, `Services/Interfaces`, `Repositories`, `Models`, `Entities`, `EmailTemplates`, `Helpers`, `Extensions`
 - `Program.cs` creates `rentline.db` and calls `RentLineController`
 - Schema lives in `Repositories/DatabaseSchema.cs`
-- Login, feature services, and real tests are not built yet
+- Schema constraints, startup wiring, and setup tests are in place. Login and feature services are not built yet
 - `main` has the README and `.gitignore` and is pushed to origin
 - Current work is on `feature/setup`
 - Update this section when a phase lands
