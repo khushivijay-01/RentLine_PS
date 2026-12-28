@@ -19,7 +19,7 @@ public sealed class VisitorLogApiController : ControllerBase
     }
 
     [HttpGet]
-    public IActionResult Get() => ApiResult.From(_visitors.Get());
+    public IActionResult Get([FromQuery] string? from, [FromQuery] string? to) => ApiResult.From(_visitors.Get(from, to));
 
     [HttpPost]
     public IActionResult Record(VisitorLogRequest request) => ApiResult.From(_visitors.Record(request));

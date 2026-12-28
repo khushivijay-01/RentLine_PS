@@ -94,7 +94,7 @@ public sealed class OccupancyService : IOccupancyService
         if (actor!.RoleId == RoleIds.Manager && !IsAssigned(building.Id, actor.Id, RoleIds.Manager))
             return CommandResult.Refused("You are not assigned as a manager for this building.");
 
-        var invalid = _validator.ValidateApplication(request, _clock.UtcNow);
+        var invalid = _validator.ValidateApplication(request, BuildingBillingCalendar.LocalDate(building, _clock.UtcNow));
         if (invalid != null) return invalid;
 
         var tenant = ResolveApplicant(actor, request.TenantEmail);
@@ -187,10 +187,13 @@ public sealed class OccupancyService : IOccupancyService
         if (refused != null) return refused;
         if (requestId <= 0) return CommandResult.Invalid("Enter a valid application id.");
 
-        var invalidDate = _validator.ValidateMoveInDate(request.MoveInDate, _clock.UtcNow);
+        var building = _buildings.GetBuilding();
+        if (building == null) return CommandResult.Refused("The building is not set up yet.");
+        var today = BuildingBillingCalendar.LocalDate(building, _clock.UtcNow);
+        var invalidDate = _validator.ValidateMoveInDate(request.MoveInDate, today);
         if (invalidDate != null) return invalidDate;
 
-        _validator.TryMoveInDate(request.MoveInDate, _clock.UtcNow, out var parsedMoveInDate);
+        _validator.TryMoveInDate(request.MoveInDate, today, out var parsedMoveInDate);
         var application = _occupancy.GetApplication(requestId);
         var result = _occupancy.ApproveApplication(requestId, _validator.FormatDate(parsedMoveInDate), Timestamp(), actor!.Email);
         if (result != OccupancyWriteResult.Success) return ApproveResult(result);
@@ -223,7 +226,7 @@ public sealed class OccupancyService : IOccupancyService
         var building = _buildings.GetBuilding();
         if (building == null) return CommandResult.Refused("The building is not set up yet.");
 
-        var invalid = _validator.ValidateDirectAssignment(request, _clock.UtcNow);
+        var invalid = _validator.ValidateDirectAssignment(request, BuildingBillingCalendar.LocalDate(building, _clock.UtcNow));
         if (invalid != null) return invalid;
 
         var flat = _buildings.GetFlat(request.FlatId);
@@ -234,7 +237,7 @@ public sealed class OccupancyService : IOccupancyService
         if (tenant == null)
             return CommandResult.Invalid("A verified tenant account is required for assignment.");
 
-        _validator.TryMoveInDate(request.MoveInDate, _clock.UtcNow, out var parsedMoveInDate);
+        _validator.TryMoveInDate(request.MoveInDate, BuildingBillingCalendar.LocalDate(building, _clock.UtcNow), out var parsedMoveInDate);
         var result = _occupancy.DirectAssign(
             flat.Id,
             tenant.Id,
@@ -360,21 +363,27 @@ public sealed class OccupancyService : IOccupancyService
         var moveOutDate = string.IsNullOrWhiteSpace(request.MoveOutDate) ? pending.MoveDate ?? "" : request.MoveOutDate;
         var invalidDate = _validator.ValidateMoveOutDate(moveOutDate, stay.MoveIn);
         if (invalidDate != null) return invalidDate;
-        var future = _validator.RefuseFutureMoveOutApproval(moveOutDate, _clock.UtcNow);
+        var building = _buildings.GetBuilding();
+        if (building == null) return CommandResult.Refused("The building is not set up yet.");
+        var future = _validator.RefuseFutureMoveOutApproval(moveOutDate, BuildingBillingCalendar.LocalDate(building, _clock.UtcNow));
         if (future != null) return future;
         OccupancyValidator.TryDate(moveOutDate, out var parsed);
-        if (!_stays.CloseStay(stay.Id, _validator.FormatDate(parsed), Timestamp(), actor!.Email))
-            return CommandResult.Refused("The stay changed before move-out could be approved.");
-
-        if (request.DamageAmount > 0)
-        {
-            var damage = _damagePosting.Create(stay.Id, request.DamageAmount, null, request.Note.Trim(), null, actor.Id, Timestamp());
-            var damageId = _ledger.InsertLine(damage, actor.Email);
+        var damage = request.DamageAmount > 0
+            ? _damagePosting.Create(stay.Id, request.DamageAmount, null, request.Note.Trim(), null, actor!.Id, Timestamp())
+            : null;
+        if (!_occupancy.CompleteApprovedMoveOut(
+            stay.Id,
+            requestId,
+            _validator.FormatDate(parsed),
+            damage,
+            request.DamageAmount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            request.Note.Trim(),
+            Timestamp(),
+            actor!.Email,
+            out var damageId))
+            return CommandResult.Refused("The stay or move-out request changed before approval could be saved.");
+        if (damage != null)
             NotifyDamage(stay, request.DamageAmount, request.Note.Trim(), damageId, actor.Email);
-        }
-
-        if (!_occupancy.ApproveMoveOut(requestId, _validator.FormatDate(parsed), request.DamageAmount.ToString(System.Globalization.CultureInfo.InvariantCulture), request.Note.Trim(), Timestamp(), actor.Email))
-            return CommandResult.Refused("Only a pending move-out request can be approved.");
 
         _audit.Insert(actor.Id, "MOVE_OUT_APPROVE", requestId, Timestamp(), actor.Email);
         var emailed = NotifyMoveOut(pending.FlatNumber, pending.TenantName, pending.TenantUserId, "approved", "The stay is closed. The previous statement remains available.", requestId, actor.Email);

@@ -17,26 +17,7 @@ public sealed class LedgerRepository : ILedgerRepository
     public int InsertLine(LedgerLine line, string actor)
     {
         using var connection = _connections.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO LedgerLines
-                (StayId, Type, Amount, Period, Reason, ChargeLineId, PostedByUserId, PostedAt,
-                 CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
-            VALUES
-                ($stayId, $type, $amount, $period, $reason, $chargeLineId, $postedBy, $postedAt,
-                 $postedAt, $postedAt, $actor, $actor);
-            SELECT last_insert_rowid();
-            """;
-        command.Parameters.AddWithValue("$stayId", line.StayId);
-        command.Parameters.AddWithValue("$type", line.Type);
-        command.Parameters.AddWithValue("$amount", line.Amount.ToString(CultureInfo.InvariantCulture));
-        command.Parameters.AddWithValue("$period", (object?)line.Period ?? DBNull.Value);
-        command.Parameters.AddWithValue("$reason", (object?)line.Reason ?? DBNull.Value);
-        command.Parameters.AddWithValue("$chargeLineId", line.ChargeLineId.HasValue ? line.ChargeLineId.Value : DBNull.Value);
-        command.Parameters.AddWithValue("$postedBy", line.PostedByUserId);
-        command.Parameters.AddWithValue("$postedAt", line.PostedAt);
-        command.Parameters.AddWithValue("$actor", actor);
-        return Convert.ToInt32(command.ExecuteScalar());
+        return InsertLine(connection, null, line, actor);
     }
 
     public IReadOnlyList<LedgerLine> GetLines(int stayId) =>
@@ -81,27 +62,17 @@ public sealed class LedgerRepository : ILedgerRepository
     public int InsertReceipt(PaymentReceipt receipt, string actor)
     {
         using var connection = _connections.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO PaymentReceipts
-                (StayId, Amount, IdempotencyKey, Method, Reference, PaidOn, ReceiptNumber,
-                 CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
-            VALUES
-                ($stayId, $amount, $key, $method, $reference, $paidOn, $receiptNumber,
-                 $now, $now, $actor, $actor);
-            SELECT last_insert_rowid();
-            """;
-        var now = DateTime.UtcNow.ToString("O");
-        command.Parameters.AddWithValue("$stayId", receipt.StayId);
-        command.Parameters.AddWithValue("$amount", receipt.Amount.ToString(CultureInfo.InvariantCulture));
-        command.Parameters.AddWithValue("$key", receipt.IdempotencyKey);
-        command.Parameters.AddWithValue("$method", receipt.Method);
-        command.Parameters.AddWithValue("$reference", receipt.Reference);
-        command.Parameters.AddWithValue("$paidOn", receipt.PaidOn);
-        command.Parameters.AddWithValue("$receiptNumber", receipt.ReceiptNumber);
-        command.Parameters.AddWithValue("$now", now);
-        command.Parameters.AddWithValue("$actor", actor);
-        return Convert.ToInt32(command.ExecuteScalar());
+        return InsertReceipt(connection, null, receipt, actor);
+    }
+
+    public int InsertPayment(PaymentReceipt receipt, LedgerLine line, string actor)
+    {
+        using var connection = _connections.Open();
+        using var transaction = connection.BeginTransaction();
+        var receiptId = InsertReceipt(connection, transaction, receipt, actor);
+        InsertLine(connection, transaction, line, actor);
+        transaction.Commit();
+        return receiptId;
     }
 
     public PaymentReceipt? GetReceipt(int id) => QueryReceipt(" WHERE r.Id = $id", "$id", id);
@@ -173,6 +144,57 @@ public sealed class LedgerRepository : ILedgerRepository
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
         return ReadReceipt(reader);
+    }
+
+    private static int InsertLine(SqliteConnection connection, SqliteTransaction? transaction, LedgerLine line, string actor)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO LedgerLines
+                (StayId, Type, Amount, Period, Reason, ChargeLineId, PostedByUserId, PostedAt,
+                 CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+            VALUES
+                ($stayId, $type, $amount, $period, $reason, $chargeLineId, $postedBy, $postedAt,
+                 $postedAt, $postedAt, $actor, $actor);
+            SELECT last_insert_rowid();
+            """;
+        command.Parameters.AddWithValue("$stayId", line.StayId);
+        command.Parameters.AddWithValue("$type", line.Type);
+        command.Parameters.AddWithValue("$amount", line.Amount.ToString(CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$period", (object?)line.Period ?? DBNull.Value);
+        command.Parameters.AddWithValue("$reason", (object?)line.Reason ?? DBNull.Value);
+        command.Parameters.AddWithValue("$chargeLineId", line.ChargeLineId.HasValue ? line.ChargeLineId.Value : DBNull.Value);
+        command.Parameters.AddWithValue("$postedBy", line.PostedByUserId);
+        command.Parameters.AddWithValue("$postedAt", line.PostedAt);
+        command.Parameters.AddWithValue("$actor", actor);
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
+    private static int InsertReceipt(SqliteConnection connection, SqliteTransaction? transaction, PaymentReceipt receipt, string actor)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO PaymentReceipts
+                (StayId, Amount, IdempotencyKey, Method, Reference, PaidOn, ReceiptNumber,
+                 CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+            VALUES
+                ($stayId, $amount, $key, $method, $reference, $paidOn, $receiptNumber,
+                 $now, $now, $actor, $actor);
+            SELECT last_insert_rowid();
+            """;
+        var now = DateTime.UtcNow.ToString("O");
+        command.Parameters.AddWithValue("$stayId", receipt.StayId);
+        command.Parameters.AddWithValue("$amount", receipt.Amount.ToString(CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$key", receipt.IdempotencyKey);
+        command.Parameters.AddWithValue("$method", receipt.Method);
+        command.Parameters.AddWithValue("$reference", receipt.Reference);
+        command.Parameters.AddWithValue("$paidOn", receipt.PaidOn);
+        command.Parameters.AddWithValue("$receiptNumber", receipt.ReceiptNumber);
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$actor", actor);
+        return Convert.ToInt32(command.ExecuteScalar());
     }
 
     private static PaymentReceipt ReadReceipt(SqliteDataReader reader) => new()

@@ -75,6 +75,8 @@ public sealed class RepairService : IRepairService
         if (repair == null) return CommandResult.Invalid("Repair was not found.");
         if (string.IsNullOrWhiteSpace(request.WorkerName) || string.IsNullOrWhiteSpace(request.Phone) || string.IsNullOrWhiteSpace(request.ScheduledAt))
             return CommandResult.Invalid("Enter the worker name, phone, and scheduled time.");
+        if (!PhoneNumber.HasTenDigits(request.Phone.Trim()))
+            return CommandResult.Invalid("Phone number must be 10 digits.");
         if (repair.Status == RepairStatuses.Requested)
         {
             repair.Assign();

@@ -27,12 +27,6 @@ public sealed class ComplaintApiController : ControllerBase
     [HttpPost]
     public IActionResult Create(ComplaintRequest request) => ApiResult.From(_complaints.Submit(request));
 
-    [HttpPut("{id:int}")]
-    public IActionResult Update(int id, ComplaintRequest request) => ApiResult.From(_complaints.Update(id, request));
-
     [HttpPut("{id:int}/status")]
     public IActionResult ChangeStatus(int id, ComplaintStatusRequest request) => ApiResult.From(_complaints.ChangeStatus(id, request));
-
-    [HttpDelete("{id:int}")]
-    public IActionResult Delete(int id) => ApiResult.From(_complaints.Delete(id));
 }

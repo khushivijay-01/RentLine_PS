@@ -463,6 +463,72 @@ public sealed class OccupancyRepository : IOccupancyRepository
         return command.ExecuteNonQuery() == 1;
     }
 
+    public bool CompleteApprovedMoveOut(int stayId, int requestId, string moveOutDate, LedgerLine? damage, string damageAmount, string note, string now, string actor, out int damageId)
+    {
+        damageId = 0;
+        using var connection = _connections.Open();
+        using var transaction = connection.BeginTransaction();
+
+        using var closeStay = connection.CreateCommand();
+        closeStay.Transaction = transaction;
+        closeStay.CommandText = """
+            UPDATE Stays SET MoveOut = $moveOut, IsCurrent = 0, ModifiedAt = $now, ModifiedBy = $actor
+            WHERE Id = $stayId AND IsCurrent = 1
+            """;
+        closeStay.Parameters.AddWithValue("$moveOut", moveOutDate);
+        closeStay.Parameters.AddWithValue("$now", now);
+        closeStay.Parameters.AddWithValue("$actor", actor);
+        closeStay.Parameters.AddWithValue("$stayId", stayId);
+        if (closeStay.ExecuteNonQuery() != 1) return false;
+
+        if (damage != null)
+        {
+            using var damageCommand = connection.CreateCommand();
+            damageCommand.Transaction = transaction;
+            damageCommand.CommandText = """
+                INSERT INTO LedgerLines
+                    (StayId, Type, Amount, Period, Reason, ChargeLineId, PostedByUserId, PostedAt,
+                     CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+                VALUES
+                    ($stayId, $type, $amount, $period, $reason, $chargeLineId, $postedBy, $postedAt,
+                     $postedAt, $postedAt, $actor, $actor);
+                SELECT last_insert_rowid();
+                """;
+            damageCommand.Parameters.AddWithValue("$stayId", damage.StayId);
+            damageCommand.Parameters.AddWithValue("$type", damage.Type);
+            damageCommand.Parameters.AddWithValue("$amount", damage.Amount.ToString(CultureInfo.InvariantCulture));
+            damageCommand.Parameters.AddWithValue("$period", (object?)damage.Period ?? DBNull.Value);
+            damageCommand.Parameters.AddWithValue("$reason", (object?)damage.Reason ?? DBNull.Value);
+            damageCommand.Parameters.AddWithValue("$chargeLineId", damage.ChargeLineId.HasValue ? damage.ChargeLineId.Value : DBNull.Value);
+            damageCommand.Parameters.AddWithValue("$postedBy", damage.PostedByUserId);
+            damageCommand.Parameters.AddWithValue("$postedAt", damage.PostedAt);
+            damageCommand.Parameters.AddWithValue("$actor", actor);
+            damageId = Convert.ToInt32(damageCommand.ExecuteScalar());
+        }
+
+        using var approve = connection.CreateCommand();
+        approve.Transaction = transaction;
+        approve.CommandText = """
+            UPDATE OccupancyRequests
+            SET Status = $approvedStatus, MoveDate = $moveDate, DamageAmount = $damageAmount, DecisionNote = $note,
+                ModifiedAt = $now, ModifiedBy = $actor
+            WHERE Id = $requestId AND Kind = $moveOutKind AND Status = $pendingStatus
+            """;
+        approve.Parameters.AddWithValue("$approvedStatus", OccupancyStatuses.Approved);
+        approve.Parameters.AddWithValue("$moveDate", moveOutDate);
+        approve.Parameters.AddWithValue("$damageAmount", damageAmount);
+        approve.Parameters.AddWithValue("$note", note);
+        approve.Parameters.AddWithValue("$now", now);
+        approve.Parameters.AddWithValue("$actor", actor);
+        approve.Parameters.AddWithValue("$requestId", requestId);
+        approve.Parameters.AddWithValue("$moveOutKind", OccupancyStatuses.MoveOut);
+        approve.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
+        if (approve.ExecuteNonQuery() != 1) return false;
+
+        transaction.Commit();
+        return true;
+    }
+
     public bool DeclineMoveOut(int requestId, string reason, string now, string actor)
     {
         using var connection = _connections.Open();

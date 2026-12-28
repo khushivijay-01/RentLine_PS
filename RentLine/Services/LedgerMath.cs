@@ -5,7 +5,8 @@ namespace RentLine.Services;
 
 public static class LedgerMath
 {
-    public static decimal Balance(IReadOnlyList<LedgerLine> lines) => lines.Sum(line => line.Amount);
+    public static decimal Balance(IReadOnlyList<LedgerLine> lines) =>
+        lines.Where(line => line.Type != LedgerTypes.DepositCollected).Sum(line => line.Amount);
 
     public static decimal LateFeeTotal(IReadOnlyList<LedgerLine> lines) =>
         lines.Where(line => line.Type == LedgerTypes.LateFee).Sum(line => line.Amount);

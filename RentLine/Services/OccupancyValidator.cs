@@ -78,11 +78,11 @@ public sealed class OccupancyValidator
         return null;
     }
 
-    public CommandResult? RefuseFutureMoveOutApproval(string moveOutDate, DateTime utcNow)
+    public CommandResult? RefuseFutureMoveOutApproval(string moveOutDate, DateTime today)
     {
         if (!TryDate(moveOutDate, out var parsed))
             return CommandResult.Invalid("Enter a valid move-out date.");
-        return parsed > DateOnly.FromDateTime(utcNow)
+        return parsed > DateOnly.FromDateTime(today)
             ? CommandResult.Refused("Approve this move-out on or after the requested date.")
             : null;
     }

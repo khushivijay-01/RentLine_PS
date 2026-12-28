@@ -35,9 +35,18 @@ public sealed class VisitorLogRepository : IVisitorLogRepository
         return Convert.ToInt32(command.ExecuteScalar());
     }
 
-    public VisitorLog? GetById(int id) => Query(" WHERE v.Id = $id", "$id", id).FirstOrDefault();
+    public VisitorLog? GetById(int id) => Query(" WHERE v.Id = $id", new Dictionary<string, object> { ["$id"] = id }).FirstOrDefault();
 
     public IReadOnlyList<VisitorLog> GetAll() => Query(" ORDER BY v.CheckedInAt DESC, v.Id DESC");
+
+    public IReadOnlyList<VisitorLog> GetCheckedInBetween(string fromInclusive, string toExclusive) =>
+        Query(
+            " WHERE v.CheckedInAt >= $fromInclusive AND v.CheckedInAt < $toExclusive ORDER BY v.CheckedInAt DESC, v.Id DESC",
+            new Dictionary<string, object>
+            {
+                ["$fromInclusive"] = fromInclusive,
+                ["$toExclusive"] = toExclusive
+            });
 
     public bool Update(VisitorLog log, string now, string actor)
     {
@@ -58,7 +67,7 @@ public sealed class VisitorLogRepository : IVisitorLogRepository
         return command.ExecuteNonQuery() == 1;
     }
 
-    private IReadOnlyList<VisitorLog> Query(string where, string? parameter = null, object? value = null)
+    private IReadOnlyList<VisitorLog> Query(string where, IReadOnlyDictionary<string, object>? parameters = null)
     {
         using var connection = _connections.Open();
         using var command = connection.CreateCommand();
@@ -68,7 +77,11 @@ public sealed class VisitorLogRepository : IVisitorLogRepository
             FROM VisitorLogs v
             JOIN Users u ON u.Id = v.GuardUserId
             """ + where;
-        if (parameter != null) command.Parameters.AddWithValue(parameter, value);
+        if (parameters != null)
+        {
+            foreach (var parameter in parameters)
+                command.Parameters.AddWithValue(parameter.Key, parameter.Value);
+        }
         using var reader = command.ExecuteReader();
         var logs = new List<VisitorLog>();
         while (reader.Read())

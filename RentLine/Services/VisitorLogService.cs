@@ -33,19 +33,26 @@ public sealed class VisitorLogService : IVisitorLogService
         _clock = clock;
     }
 
-    public VisitorLogQueryResult Get()
+    public VisitorLogQueryResult Get(string? from = null, string? to = null)
     {
         var actor = _auth.GetCurrentUser();
         if (actor == null) return VisitorLogQueryResult.Fail(CommandResult.Refused("Log in to view the visitor register."));
         if (actor.RoleId is not (RoleIds.Owner or RoleIds.Manager or RoleIds.Guard))
             return VisitorLogQueryResult.Fail(CommandResult.Refused("This role cannot view the visitor register."));
-        if (actor.RoleId == RoleIds.Guard)
+        if (actor.RoleId is RoleIds.Manager or RoleIds.Guard)
         {
-            var assigned = RequireAssignedGuard(actor);
+            var assigned = RequireAssignedStaff(actor);
             if (assigned != null) return VisitorLogQueryResult.Fail(assigned);
         }
 
-        return VisitorLogQueryResult.Success(_logs.GetAll().Select(ToView).ToList());
+        var building = _buildings.GetBuilding();
+        if (building == null) return VisitorLogQueryResult.Fail(CommandResult.Refused("The building is not set up yet."));
+        var range = ReadDateRange(from, to, building);
+        if (range.Error != null) return VisitorLogQueryResult.Fail(range.Error);
+
+        var fromUtc = BuildingBillingCalendar.LocalDayStartUtc(building, range.From).ToString("O");
+        var toUtc = BuildingBillingCalendar.LocalDayStartUtc(building, range.To.AddDays(1)).ToString("O");
+        return VisitorLogQueryResult.Success(_logs.GetCheckedInBetween(fromUtc, toUtc).Select(ToView).ToList());
     }
 
     public CommandResult Record(VisitorLogRequest request)
@@ -110,13 +117,31 @@ public sealed class VisitorLogService : IVisitorLogService
         return RequireAssignedGuard(actor);
     }
 
-    private CommandResult? RequireAssignedGuard(User actor)
+    private CommandResult? RequireAssignedGuard(User actor) => RequireAssignedStaff(actor);
+
+    private CommandResult? RequireAssignedStaff(User actor)
     {
         var building = _buildings.GetBuilding();
         if (building == null) return CommandResult.Refused("The building is not set up yet.");
-        return _staff.GetAssignments(building.Id).Any(item => item.UserId == actor.Id && item.RoleId == RoleIds.Guard)
-            ? null
-            : CommandResult.Refused("You are not assigned as a guard for this building.");
+        if (_staff.GetAssignments(building.Id).Any(item => item.UserId == actor.Id && item.RoleId == actor.RoleId))
+            return null;
+        return actor.RoleId == RoleIds.Guard
+            ? CommandResult.Refused("You are not assigned as a guard for this building.")
+            : CommandResult.Refused("You are not assigned as a manager for this building.");
+    }
+
+    private (DateOnly From, DateOnly To, CommandResult? Error) ReadDateRange(string? from, string? to, Building building)
+    {
+        var today = DateOnly.FromDateTime(BuildingBillingCalendar.LocalDate(building, _clock.UtcNow));
+        var fromText = string.IsNullOrWhiteSpace(from) ? today.ToString(OccupancyLimits.DateFormat, CultureInfo.InvariantCulture) : from.Trim();
+        var toText = string.IsNullOrWhiteSpace(to) ? fromText : to.Trim();
+        if (!OccupancyValidator.TryDate(fromText, out var fromDate) || !OccupancyValidator.TryDate(toText, out var toDate))
+            return (default, default, CommandResult.Invalid("Enter visitor register dates as YYYY-MM-DD."));
+        if (fromDate > toDate)
+            return (default, default, CommandResult.Invalid("From date must be on or before to date."));
+        if (toDate.DayNumber - fromDate.DayNumber + 1 > VisitorLogLimits.MaximumRangeDays)
+            return (default, default, CommandResult.Invalid($"Choose a date range of {VisitorLogLimits.MaximumRangeDays} days or fewer."));
+        return (fromDate, toDate, null);
     }
 
     private static CommandResult? Validate(VisitorLogRequest request, out string checkedInAt, out string checkedOutAt)

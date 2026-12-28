@@ -192,7 +192,8 @@ public sealed class ComplaintService : IComplaintService
             {
                 var user = _users.GetById(assignment.UserId);
                 if (user == null || !user.Verified) continue;
-                if (assignment.RoleId is RoleIds.Guard or RoleIds.Manager)
+                if (assignment.RoleId == RoleIds.Guard
+                    || (assignment.RoleId == RoleIds.Manager && complaint.Category == ComplaintCategories.Maintenance))
                     sent &= _notices.SendComplaint(user, complaint);
             }
         }

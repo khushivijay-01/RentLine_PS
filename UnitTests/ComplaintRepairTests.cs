@@ -27,7 +27,7 @@ public sealed class ComplaintRepairTests
         StringAssert.Contains(ownerMail.Body, "Unknown person");
         Assert.IsFalse(guardMail.Body.Contains("18000"));
         Assert.IsFalse(guardMail.Body.Contains("balance", StringComparison.OrdinalIgnoreCase));
-        Assert.IsTrue(fixture.Email.Sent.Any(mail => mail.RecipientEmail == "manager@example.com" && mail.Body.Contains("SECURITY")));
+        Assert.IsFalse(fixture.Email.Sent.Any(mail => mail.RecipientEmail == "manager@example.com" && mail.Body.Contains("SECURITY")));
         Assert.IsTrue(fixture.Email.Sent.Any(mail => mail.RecipientEmail == "asha@example.com" && mail.Subject.Contains("complaint")));
     }
 
@@ -209,6 +209,25 @@ public sealed class ComplaintRepairTests
         Assert.AreEqual(ExitCode.Refused, result.ExitCode);
         fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
         Assert.AreEqual(ComplaintCategories.Open, fixture.Complaints.Get().Complaints.Single().Status);
+    }
+
+    [TestMethod]
+    public void Repair_AssignWithoutTenDigitPhone_IsInvalid()
+    {
+        using var fixture = OpenRepair();
+        fixture.Auth.Login("manager@example.com", "Pass1!abcdef");
+        var repairId = fixture.Repairs.Get().Repairs[0].Id;
+
+        var result = fixture.Repairs.Assign(repairId, new RepairAssignRequest
+        {
+            WorkerName = "Ravi Worker",
+            Phone = "12345",
+            ScheduledAt = "2026-04-01T11:00:00"
+        });
+
+        Assert.AreEqual(ExitCode.InvalidInput, result.ExitCode);
+        Assert.AreEqual("Phone number must be 10 digits.", result.Message);
+        Assert.AreEqual(RepairStatuses.Requested, fixture.Repairs.Get().Repairs[0].Status);
     }
 
     [TestMethod]

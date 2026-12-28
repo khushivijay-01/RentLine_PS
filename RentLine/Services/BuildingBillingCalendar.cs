@@ -32,6 +32,16 @@ public static class BuildingBillingCalendar
         return TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone).Date;
     }
 
+    public static string LocalDateText(Building building, DateTime utcNow) =>
+        LocalDate(building, utcNow).ToString(LedgerLimits.DateFormat, CultureInfo.InvariantCulture);
+
+    public static DateTime LocalDayStartUtc(Building building, DateOnly localDate)
+    {
+        var timeZone = TimeZoneInfo.FindSystemTimeZoneById(building.TimeZone);
+        var localStart = DateTime.SpecifyKind(localDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
+        return TimeZoneInfo.ConvertTimeToUtc(localStart, timeZone);
+    }
+
     public static bool TryGetDueDate(string? period, string? moveIn, out DateTime dueDate)
     {
         dueDate = default;

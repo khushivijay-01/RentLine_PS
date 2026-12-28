@@ -22,6 +22,7 @@ public interface IOccupancyRepository
     MoveOutRequest? GetMoveOutRequest(int requestId);
     bool HasPendingMoveOut(int flatId);
     bool ApproveMoveOut(int requestId, string moveOutDate, string damageAmount, string note, string now, string actor);
+    bool CompleteApprovedMoveOut(int stayId, int requestId, string moveOutDate, LedgerLine? damage, string damageAmount, string note, string now, string actor, out int damageId);
     bool DeclineMoveOut(int requestId, string reason, string now, string actor);
     bool WithdrawApplication(int requestId, string now, string actor);
     bool UpdateMoveOutDate(int requestId, string moveOutDate, string now, string actor);

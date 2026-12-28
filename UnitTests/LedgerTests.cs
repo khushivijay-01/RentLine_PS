@@ -84,10 +84,21 @@ public sealed class LedgerTests
             Method = "UPI",
             Reference = "UPI-88421"
         });
+        var retry = fixture.Ledger.RecordPayment(new PaymentRequest
+        {
+            FlatId = 1,
+            Amount = 10000,
+            Date = "2026-04-04",
+            Method = "UPI",
+            Reference = "UPI-88421"
+        });
         var receipts = fixture.Ledger.GetReceipts();
+        var statement = fixture.Ledger.GetStatement(null, 1, null);
 
         Assert.AreEqual(ExitCode.Success, result.ExitCode);
+        Assert.AreEqual(result.ReceiptNumber, retry.ReceiptNumber);
         Assert.AreEqual(1, receipts.Receipts.Count);
+        Assert.AreEqual(1, statement.Stay!.Lines.Count(line => line.Type == LedgerTypes.Payment));
         Assert.IsFalse(string.IsNullOrWhiteSpace(receipts.Receipts[0].ReceiptNumber));
     }
 
@@ -195,6 +206,124 @@ public sealed class LedgerTests
         Assert.AreEqual(ExitCode.Success, deposit.ExitCode);
         Assert.AreEqual(1, statement.Stay!.Lines.Count(line => line.Type == LedgerTypes.DepositCollected));
         Assert.AreEqual(36000, statement.Stay.Lines.Single(line => line.Type == LedgerTypes.DepositCollected).Amount);
+        Assert.AreEqual(0, statement.Stay.Balance);
+    }
+
+    [TestMethod]
+    public void Deposit_ApplyAfterMoveOut_SettlesRentAndDamageAndLeavesRefund()
+    {
+        using var fixture = WorkflowFixture.OccupiedFlat();
+        fixture.Auth.Login("manager@example.com", "Pass1!abcdef");
+        fixture.Ledger.RecordDeposit(new DepositRequest { FlatId = 1, Amount = 36000, Date = "2026-04-01" });
+        fixture.Ledger.RunRent(new RentRunRequest { Period = "2026-04" });
+        fixture.Occupancy.RequestMoveOut(new MoveOutRequestDto { FlatId = 1, MoveOutDate = "2026-04-01" });
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        var requestId = fixture.Occupancy.Get().MoveOutRequests.Single().RequestId;
+        fixture.Occupancy.ApproveMoveOut(requestId, new MoveOutDecisionRequest
+        {
+            MoveOutDate = "2026-04-01",
+            DamageAmount = 1500,
+            Note = "Broken bedroom latch"
+        });
+        var stayId = fixture.Ledger.Get().Stays.Single(stay => stay.FlatNumber == "B-204").StayId;
+
+        var applied = fixture.Ledger.ApplyDeposit(stayId);
+        var statement = fixture.Ledger.GetStatement(stayId, null, null);
+
+        Assert.AreEqual(ExitCode.Success, applied.ExitCode);
+        Assert.AreEqual(1, statement.Stay!.Lines.Count(line => line.Type == LedgerTypes.DepositCollected));
+        Assert.AreEqual(36000, statement.Stay.Lines.Single(line => line.Type == LedgerTypes.DepositCollected).Amount);
+        Assert.AreEqual(0, statement.Stay.RentCharges.Single().AmountRemaining);
+        Assert.AreEqual(-16500, statement.Stay.Balance);
+    }
+
+    [TestMethod]
+    public void Payment_BuildingLocalDate_AllowsTodayAfterUtcMidnight()
+    {
+        using var fixture = WorkflowFixture.OccupiedFlat();
+        fixture.Clock.UtcNow = new DateTime(2026, 4, 1, 20, 0, 0, DateTimeKind.Utc);
+        fixture.Auth.Login("manager@example.com", "Pass1!abcdef");
+        fixture.Ledger.RunRent(new RentRunRequest { Period = "2026-04" });
+
+        var allowed = fixture.Ledger.RecordPayment(new PaymentRequest
+        {
+            FlatId = 1,
+            Amount = 1000,
+            Date = "2026-04-02",
+            Method = "UPI",
+            Reference = "UPI-LOCAL",
+            Key = "local-today"
+        });
+        var future = fixture.Ledger.RecordPayment(new PaymentRequest
+        {
+            FlatId = 1,
+            Amount = 1000,
+            Date = "2026-04-03",
+            Method = "UPI",
+            Reference = "UPI-FUTURE",
+            Key = "local-future"
+        });
+
+        Assert.AreEqual(ExitCode.Success, allowed.ExitCode);
+        Assert.AreEqual(ExitCode.InvalidInput, future.ExitCode);
+    }
+
+    [TestMethod]
+    public void Payment_MissingKey_RetryAfterMoveOut_ReturnsOriginalReceipt()
+    {
+        using var fixture = WorkflowFixture.OccupiedFlat();
+        fixture.Clock.UtcNow = new DateTime(2026, 4, 4, 10, 0, 0, DateTimeKind.Utc);
+        fixture.Auth.Login("manager@example.com", "Pass1!abcdef");
+        fixture.Ledger.RunRent(new RentRunRequest { Period = "2026-04" });
+        var payment = new PaymentRequest
+        {
+            FlatId = 1,
+            Amount = 10000,
+            Date = "2026-04-04",
+            Method = "UPI",
+            Reference = "UPI-RETRY"
+        };
+        var first = fixture.Ledger.RecordPayment(payment);
+        fixture.Occupancy.RequestMoveOut(new MoveOutRequestDto { FlatId = 1, MoveOutDate = "2026-04-04" });
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        var requestId = fixture.Occupancy.Get().MoveOutRequests.Single().RequestId;
+        fixture.Occupancy.ApproveMoveOut(requestId, new MoveOutDecisionRequest { MoveOutDate = "2026-04-04" });
+        fixture.Auth.Login("manager@example.com", "Pass1!abcdef");
+
+        var retry = fixture.Ledger.RecordPayment(payment);
+
+        Assert.AreEqual(ExitCode.Success, first.ExitCode);
+        Assert.AreEqual(first.ReceiptNumber, retry.ReceiptNumber);
+    }
+
+    [TestMethod]
+    public void Payment_TwoUnpaidMonthsAndLateFee_PaysOldestChargeBeforeFee()
+    {
+        using var fixture = WorkflowFixture.OccupiedFlat();
+        fixture.Auth.Login("manager@example.com", "Pass1!abcdef");
+        fixture.Ledger.RunRent(new RentRunRequest { Period = "2026-04" });
+        fixture.Clock.UtcNow = new DateTime(2026, 5, 5, 10, 0, 0, DateTimeKind.Utc);
+        fixture.Ledger.RunFees(new FeeRunRequest());
+        fixture.Ledger.RunRent(new RentRunRequest { Period = "2026-05" });
+
+        var paid = fixture.Ledger.RecordPayment(new PaymentRequest
+        {
+            FlatId = 1,
+            Amount = 18500,
+            Date = "2026-05-05",
+            Method = "UPI",
+            Reference = "UPI-ALLOC",
+            Key = "alloc-1"
+        });
+        var statement = fixture.Ledger.GetStatement(null, 1, null);
+        var april = statement.Stay!.RentCharges.Single(charge => charge.Period == "2026-04");
+        var may = statement.Stay.RentCharges.Single(charge => charge.Period == "2026-05");
+
+        Assert.AreEqual(ExitCode.Success, paid.ExitCode);
+        Assert.AreEqual(0, april.AmountRemaining);
+        Assert.AreEqual(17500, may.AmountRemaining);
+        Assert.AreEqual(500, statement.Stay.Lines.Single(line => line.Type == LedgerTypes.LateFee).Amount);
+        Assert.AreEqual(18000, statement.Stay.Balance);
     }
 
     private static PaymentRequest Payment(string key) => new()

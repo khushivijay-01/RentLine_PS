@@ -32,6 +32,23 @@ public sealed class VisitorGateTests
     }
 
     [TestMethod]
+    public void Tenant_ApproveGuestForBuildingLocalToday_SucceedsAfterUtcDateChange()
+    {
+        using var fixture = WorkflowFixture.OccupiedFlat();
+        fixture.Clock.UtcNow = new DateTime(2026, 4, 1, 20, 0, 0, DateTimeKind.Utc);
+        fixture.Auth.Login("asha@example.com", "Pass1!abcdef");
+
+        var approved = fixture.Gate.ApproveGuest(new GuestApprovalRequest
+        {
+            GuestName = "Neha Sharma",
+            Phone = "9811100011",
+            Date = "2026-04-02"
+        });
+
+        Assert.AreEqual(ExitCode.Success, approved.ExitCode);
+    }
+
+    [TestMethod]
     public void Tenant_ApproveGuestForPastDate_IsInvalid()
     {
         using var fixture = WorkflowFixture.OccupiedFlat();
@@ -198,6 +215,37 @@ public sealed class VisitorGateTests
         });
 
         Assert.AreEqual(ExitCode.InvalidInput, saved.ExitCode);
+    }
+
+    [TestMethod]
+    public void VisitorRegister_DefaultsToTodayAndRejectsRangeOverTenDays()
+    {
+        using var fixture = WorkflowFixture.OccupiedFlat();
+        fixture.Auth.Login("guard@example.com", "Pass1!abcdef");
+        fixture.Visitors.Record(new VisitorLogRequest
+        {
+            PersonName = "Kiran Patel",
+            Phone = "9811122233",
+            CheckedInAt = "2026-04-01T10:00:00Z"
+        });
+        fixture.Clock.UtcNow = new DateTime(2026, 4, 3, 10, 0, 0, DateTimeKind.Utc);
+        fixture.Visitors.Record(new VisitorLogRequest
+        {
+            PersonName = "Meera Shah",
+            Phone = "9811122244",
+            CheckedInAt = "2026-04-03T10:00:00Z"
+        });
+
+        var today = fixture.Visitors.Get();
+        var older = fixture.Visitors.Get("2026-04-01", "2026-04-01");
+        var tooWide = fixture.Visitors.Get("2026-03-20", "2026-04-03");
+
+        Assert.AreEqual(ExitCode.Success, today.ExitCode);
+        Assert.AreEqual(1, today.Logs.Count);
+        Assert.AreEqual("Meera Shah", today.Logs[0].PersonName);
+        Assert.AreEqual(1, older.Logs.Count);
+        Assert.AreEqual("Kiran Patel", older.Logs[0].PersonName);
+        Assert.AreEqual(ExitCode.InvalidInput, tooWide.ExitCode);
     }
 
     [TestMethod]

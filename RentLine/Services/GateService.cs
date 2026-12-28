@@ -62,6 +62,12 @@ public sealed class GateService : IGateService
         if (actor == null) return GuestQueryResult.Fail(CommandResult.Refused("Log in to view guest approvals."));
         if (actor.RoleId == RoleIds.Tenant)
             return GuestQueryResult.Success(_gate.GetGuests(actor.Id).Select(ToGuestView).ToList());
+        if (actor.RoleId is RoleIds.Manager or RoleIds.Guard)
+        {
+            var assigned = RequireAssignedStaff(actor);
+            if (assigned != null) return GuestQueryResult.Fail(assigned);
+        }
+
         if (actor.RoleId is RoleIds.Owner or RoleIds.Manager or RoleIds.Guard)
             return GuestQueryResult.Success(_gate.GetGuests(null).Select(ToGuestView).ToList());
         return GuestQueryResult.Fail(CommandResult.Refused("This role cannot view guest approvals."));
@@ -73,9 +79,9 @@ public sealed class GateService : IGateService
         if (actor == null) return ApprovedVisitorQueryResult.Fail(CommandResult.Refused("Log in to view approved visitors."));
         if (actor.RoleId is not (RoleIds.Owner or RoleIds.Manager or RoleIds.Guard))
             return ApprovedVisitorQueryResult.Fail(CommandResult.Refused("This role cannot view approved visitors."));
-        if (actor.RoleId == RoleIds.Guard)
+        if (actor.RoleId is RoleIds.Manager or RoleIds.Guard)
         {
-            var assigned = RequireAssignedGuard(actor);
+            var assigned = RequireAssignedStaff(actor);
             if (assigned != null) return ApprovedVisitorQueryResult.Fail(assigned);
         }
 
@@ -163,7 +169,7 @@ public sealed class GateService : IGateService
         if (actor == null) return GateQueryResult.Fail(CommandResult.Refused("Log in to view gate entries."));
         if (actor.RoleId == RoleIds.Guard)
         {
-            var assigned = RequireAssignedGuard(actor);
+            var assigned = RequireAssignedStaff(actor);
             if (assigned != null) return GateQueryResult.Fail(assigned);
             return GateQueryResult.Success(_gate.GetEntries().Select(ToEntryView).ToList());
         }
@@ -175,7 +181,14 @@ public sealed class GateService : IGateService
             return GateQueryResult.Success(recent, recent);
         }
 
-        if (actor.RoleId is RoleIds.Owner or RoleIds.Manager)
+        if (actor.RoleId == RoleIds.Manager)
+        {
+            var assigned = RequireAssignedStaff(actor);
+            if (assigned != null) return GateQueryResult.Fail(assigned);
+            return GateQueryResult.Success(_gate.GetEntries().Select(ToEntryView).ToList());
+        }
+
+        if (actor.RoleId == RoleIds.Owner)
             return GateQueryResult.Success(_gate.GetEntries().Select(ToEntryView).ToList());
         return GateQueryResult.Fail(CommandResult.Refused("This role cannot view gate entries."));
     }
@@ -274,13 +287,17 @@ public sealed class GateService : IGateService
         return null;
     }
 
-    private CommandResult? RequireAssignedGuard(User actor)
+    private CommandResult? RequireAssignedGuard(User actor) => RequireAssignedStaff(actor);
+
+    private CommandResult? RequireAssignedStaff(User actor)
     {
         var building = _buildings.GetBuilding();
         if (building == null) return CommandResult.Refused("The building is not set up yet.");
-        return _staff.GetAssignments(building.Id).Any(item => item.UserId == actor.Id && item.RoleId == RoleIds.Guard)
-            ? null
-            : CommandResult.Refused("You are not assigned as a guard for this building.");
+        if (_staff.GetAssignments(building.Id).Any(item => item.UserId == actor.Id && item.RoleId == actor.RoleId))
+            return null;
+        return actor.RoleId == RoleIds.Guard
+            ? CommandResult.Refused("You are not assigned as a guard for this building.")
+            : CommandResult.Refused("You are not assigned as a manager for this building.");
     }
 
     private CommandResult? RefuseCheckIn(Stay stay, string name, string kind, string today, GateVisit visit)
@@ -362,7 +379,13 @@ public sealed class GateService : IGateService
         !string.IsNullOrWhiteSpace(repair.WorkerName)
         && repair.Status is RepairStatuses.Assigned or RepairStatuses.Scheduled or RepairStatuses.InProgress;
 
-    private string Today() => DateOnly.FromDateTime(_clock.UtcNow).ToString(OccupancyLimits.DateFormat);
+    private string Today()
+    {
+        var building = _buildings.GetBuilding();
+        return building == null
+            ? DateOnly.FromDateTime(_clock.UtcNow).ToString(OccupancyLimits.DateFormat)
+            : BuildingBillingCalendar.LocalDateText(building, _clock.UtcNow);
+    }
 
     private static GuestApprovalView ToGuestView(GuestApproval guest) => new()
     {

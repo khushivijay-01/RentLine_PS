@@ -94,8 +94,31 @@ public sealed class GapFillTests
         fixture.Auth.Login("hari@example.com", "Pass1!abcdef");
 
         var result = fixture.Gate.CheckIn(new GateCheckInRequest { FlatId = 1, Name = "Neha Sharma", Kind = "GUEST" });
+        var guests = fixture.Gate.GetGuests();
 
         Assert.AreEqual(ExitCode.Refused, result.ExitCode);
+        Assert.AreEqual(ExitCode.Refused, guests.ExitCode);
+    }
+
+    [TestMethod]
+    public void Gate_UnassignedManager_CannotReadGuests()
+    {
+        using var fixture = WorkflowFixture.OccupiedFlat();
+        fixture.SignupAndVerify(new SignupRequest
+        {
+            FirstName = "Hari",
+            LastName = "Nair",
+            Email = "hari.manager@example.com",
+            Phone = "9000000088",
+            Password = "Pass1!abcdef"
+        });
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        fixture.Roles.ChangeRole("hari.manager@example.com", RoleNames.Manager);
+        fixture.Auth.Login("hari.manager@example.com", "Pass1!abcdef");
+
+        var guests = fixture.Gate.GetGuests();
+
+        Assert.AreEqual(ExitCode.Refused, guests.ExitCode);
     }
 
     [TestMethod]
@@ -122,6 +145,7 @@ public sealed class GapFillTests
         Assert.AreEqual(ExitCode.Success, receipts.ExitCode);
         Assert.AreEqual(1, receipts.Receipts.Count);
         Assert.AreEqual("UPI-1", receipts.Receipts[0].Reference);
+        Assert.AreEqual(17000, receipts.Receipts[0].RemainingBalance);
         Assert.AreEqual(ExitCode.Refused, refused.ExitCode);
     }
 

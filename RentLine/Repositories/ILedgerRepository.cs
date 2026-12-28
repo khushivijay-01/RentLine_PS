@@ -12,6 +12,7 @@ public interface ILedgerRepository
     bool HasDeposit(int stayId);
     PaymentReceipt? GetReceiptByKey(string key);
     int InsertReceipt(PaymentReceipt receipt, string actor);
+    int InsertPayment(PaymentReceipt receipt, LedgerLine line, string actor);
     PaymentReceipt? GetReceipt(int id);
     PaymentReceipt? GetLastReceipt(int stayId);
     IReadOnlyList<PaymentReceipt> GetReceipts();

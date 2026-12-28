@@ -125,7 +125,7 @@ public sealed class LedgerService : ILedgerService
         var stayIds = ledger.Stays.Select(stay => stay.StayId).ToHashSet();
         var receipts = _ledger.GetReceipts()
             .Where(receipt => stayIds.Contains(receipt.StayId))
-            .Select(receipt => ToReceiptView(receipt, ""))
+            .Select(receipt => ToReceiptView(receipt, "", StayBalance(receipt.StayId)))
             .ToList();
         return ReceiptQueryResult.Success(receipts);
     }
@@ -134,7 +134,9 @@ public sealed class LedgerService : ILedgerService
     {
         var actor = RequireMoneyWriter();
         if (actor.Error != null) return actor.Error;
-        var invalid = _validator.ValidateDeposit(request, _clock.UtcNow);
+        var today = BuildingToday();
+        if (today.Error != null) return today.Error;
+        var invalid = _validator.ValidateDeposit(request, today.Date);
         if (invalid != null) return invalid;
         var stay = _stays.GetCurrentByFlatId(request.FlatId);
         if (stay == null) return CommandResult.Refused("Record a deposit only after the tenant has moved in.");
@@ -174,19 +176,38 @@ public sealed class LedgerService : ILedgerService
     {
         var actor = RequireMoneyWriter();
         if (actor.Error != null) return PaymentReceiptView.Fail(actor.Error);
-        var invalid = _validator.ValidatePayment(request, _clock.UtcNow);
+        var today = BuildingToday();
+        if (today.Error != null) return PaymentReceiptView.Fail(today.Error);
+        var invalid = _validator.ValidatePayment(request, today.Date);
         if (invalid != null) return PaymentReceiptView.Fail(invalid);
 
-        var key = PaymentKey(request.Key);
-        var existing = _ledger.GetReceiptByKey(key);
-        if (existing != null) return ToReceiptView(existing, "The original receipt was returned for this payment key.");
+        if (!string.IsNullOrWhiteSpace(request.Key))
+        {
+            var existingByClientKey = _ledger.GetReceiptByKey(request.Key.Trim());
+            if (existingByClientKey != null) return ExistingPayment(existingByClientKey, actor.User!);
+        }
 
         var stay = _stays.GetCurrentByFlatId(request.FlatId);
-        if (stay == null) return PaymentReceiptView.Fail(CommandResult.Refused("This flat has no current stay."));
+        if (stay == null)
+        {
+            var closedStay = _stays.GetAllStays().LastOrDefault(item => item.FlatId == request.FlatId);
+            if (closedStay != null)
+            {
+                var closedKey = PaymentKey(request, closedStay.Id);
+                var existingClosed = _ledger.GetReceiptByKey(closedKey);
+                if (existingClosed != null) return ExistingPayment(existingClosed, actor.User!);
+            }
+
+            return PaymentReceiptView.Fail(CommandResult.Refused("This flat has no current stay."));
+        }
+
+        var key = PaymentKey(request, stay.Id);
+        var existing = _ledger.GetReceiptByKey(key);
+        if (existing != null) return ExistingPayment(existing, actor.User!);
 
         var method = request.Method.Trim().ToUpperInvariant();
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? method : request.Reason.Trim();
-        var receiptId = _ledger.InsertReceipt(new PaymentReceipt
+        var receipt = new PaymentReceipt
         {
             StayId = stay.Id,
             Amount = request.Amount,
@@ -195,17 +216,32 @@ public sealed class LedgerService : ILedgerService
             Reference = request.Reference.Trim(),
             PaidOn = request.Date,
             ReceiptNumber = $"R-{key}"
-        }, actor.User!.Email);
-
-        var line = _paymentPosting.Create(stay.Id, request.Amount, null, reason, null, actor.User.Id, Timestamp());
-        _ledger.InsertLine(line, actor.User.Email);
-        var balance = LedgerMath.Balance(_ledger.GetLines(stay.Id));
+        };
+        var line = _paymentPosting.Create(stay.Id, request.Amount, null, reason, null, actor.User!.Id, Timestamp());
+        var receiptId = _ledger.InsertPayment(receipt, line, actor.User.Email);
+        var balance = StayBalance(stay.Id);
         var emailed = NotifyPayment(stay, request.Amount, request.Reference.Trim(), balance, receiptId, actor.User.Email);
         _audit.Insert(actor.User.Id, "PAYMENT", receiptId, Timestamp(), actor.User.Email);
-        var receipt = _ledger.GetReceipt(receiptId)!;
-        return ToReceiptView(receipt, emailed
+        var saved = _ledger.GetReceipt(receiptId)!;
+        return ToReceiptView(saved, emailed
             ? "Payment recorded and receipt sent."
             : "Payment recorded. The receipt notice was not sent.", balance);
+    }
+
+    private PaymentReceiptView ExistingPayment(PaymentReceipt existing, User actor)
+    {
+        EnsurePaymentLine(existing, actor);
+        return ToReceiptView(existing, "The original receipt was returned for this payment key.", StayBalance(existing.StayId));
+    }
+
+    private void EnsurePaymentLine(PaymentReceipt receipt, User actor)
+    {
+        var paymentLines = _ledger.GetLines(receipt.StayId).Count(line => line.Type == LedgerTypes.Payment);
+        var receipts = _ledger.GetReceipts().Count(item => item.StayId == receipt.StayId);
+        if (paymentLines >= receipts) return;
+
+        var line = _paymentPosting.Create(receipt.StayId, receipt.Amount, null, receipt.Method, null, actor.Id, Timestamp());
+        _ledger.InsertLine(line, actor.Email);
     }
 
     public CommandResult RecordAdjustment(AdjustmentRequest request)
@@ -389,7 +425,6 @@ public sealed class LedgerService : ILedgerService
         if (tenant != null) sent &= _notices.SendPayment(tenant, stay.FlatNumber, amount, reference, balance, receiptId, actorEmail);
         foreach (var owner in _users.GetAll().Where(user => user.RoleId == RoleIds.Owner && user.Verified))
             sent &= _notices.SendPayment(owner, stay.FlatNumber, amount, reference, balance, receiptId, actorEmail);
-        sent &= _dispatch.SendAssigned(RoleIds.Manager, PaymentNotice.Subject(stay.FlatNumber), PaymentNotice.Body(stay.FlatNumber, amount, reference, balance), receiptId, actorEmail);
         return sent;
     }
 
@@ -430,8 +465,23 @@ public sealed class LedgerService : ILedgerService
         ExitCode = ExitCode.Success
     };
 
-    private static string PaymentKey(string key) =>
-        string.IsNullOrWhiteSpace(key) ? Guid.NewGuid().ToString("N") : key.Trim();
+    private static string PaymentKey(PaymentRequest request, int stayId)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Key)) return request.Key.Trim();
+        var raw = $"{stayId}|{request.Reference.Trim()}|{request.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)}|{request.Date.Trim()}";
+        if (raw.Length <= LedgerLimits.MaximumKeyLength) return raw;
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)));
+    }
+
+    private decimal StayBalance(int stayId) => LedgerMath.Balance(_ledger.GetLines(stayId));
+
+    private (DateTime Date, CommandResult? Error) BuildingToday()
+    {
+        var building = _buildings.GetBuilding();
+        return building == null
+            ? (default, CommandResult.Refused("The building is not set up yet."))
+            : (BuildingBillingCalendar.LocalDate(building, _clock.UtcNow), null);
+    }
 
     private string Timestamp() => _clock.UtcNow.ToString("O");
 }
