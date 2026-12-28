@@ -7,6 +7,7 @@ public static class OccupancyStatuses
     public const string Declined = "DECLINED";
     public const string Withdrawn = "WITHDRAWN";
     public const string MoveIn = "MOVE_IN";
+    public const string MoveOut = "MOVE_OUT";
     public const string DirectAssignment = "DIRECT_ASSIGNMENT";
     public const string IdentityVerified = "VERIFIED";
     public const string IdentityRejected = "REJECTED";

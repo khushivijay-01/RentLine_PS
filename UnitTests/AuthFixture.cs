@@ -15,7 +15,15 @@ public sealed class AuthFixture : IDisposable
     public IInviteService Invites { get; }
     public IBuildingService Building { get; }
     public IBuildingStaffService BuildingStaff { get; }
+    public IBuildingOverviewService BuildingOverview { get; }
     public IOccupancyService Occupancy { get; }
+    public ILedgerService Ledger { get; }
+    public IComplaintService Complaints { get; }
+    public IRepairService Repairs { get; }
+    public IGateService Gate { get; }
+    public IVisitorLogService Visitors { get; }
+    public IEmailLogService EmailLog { get; }
+    public IDueReminderService DueReminders { get; }
     public FakeEmailSender Email { get; }
     public FakeClock Clock { get; }
     public IUserRepository UserRepository { get; }
@@ -44,6 +52,8 @@ public sealed class AuthFixture : IDisposable
             new SessionCurrentUser(sessions),
             Clock);
         var roleRepository = new RoleRepository(connections);
+        var notices = new NoticeSender(Email, new EmailLogRepository(connections), Clock);
+        var dispatch = new NoticeDispatch(notices, UserRepository, new BuildingRepository(connections), new BuildingStaffRepository(connections));
         Users = new UserService(
             UserRepository,
             roleRepository,
@@ -54,6 +64,7 @@ public sealed class AuthFixture : IDisposable
             new UserUpdateRule(),
             new UserDeleteRule(),
             new ProfileValidator(),
+            dispatch,
             Clock);
         Roles = new RoleService(roleRepository, Users, Auth);
         Invites = new InviteService(
@@ -73,6 +84,7 @@ public sealed class AuthFixture : IDisposable
             new BuildingOwnerRule(),
             new BuildingValidator(),
             new BuildingFlatQuery(),
+            dispatch,
             Clock);
         BuildingStaff = new BuildingStaffService(
             new BuildingRepository(connections),
@@ -80,7 +92,16 @@ public sealed class AuthFixture : IDisposable
             UserRepository,
             Auth,
             new BuildingOwnerRule(),
+            dispatch,
             Clock);
+        BuildingOverview = new BuildingOverviewService(
+            new BuildingRepository(connections),
+            new BuildingStaffRepository(connections),
+            UserRepository,
+            Auth);
+        var stays = new StayRepository(connections);
+        var ledgerRepository = new LedgerRepository(connections);
+        var auditLog = new AuditLogRepository(connections);
         Occupancy = new OccupancyService(
             new OccupancyRepository(connections),
             new BuildingRepository(connections),
@@ -91,7 +112,91 @@ public sealed class AuthFixture : IDisposable
             new OccupancyViewRule(),
             new OccupancyApplyRule(),
             new OccupancyValidator(),
+            stays,
+            ledgerRepository,
+            new ComplaintRepository(connections),
+            new DamagePosting(),
+            auditLog,
+            dispatch,
             Clock);
+        Ledger = new LedgerService(
+            ledgerRepository,
+            stays,
+            new BuildingRepository(connections),
+            new BuildingStaffRepository(connections),
+            UserRepository,
+            Auth,
+            new GuardAmountRule(),
+            new StayAccessRule(),
+            new LedgerValidator(),
+            new OldestOpenChargeAllocation(),
+            new BuildingLateFeeRule(),
+            new RentRunPosting(),
+            new PaymentPosting(),
+            new AdjustmentPosting(),
+            new DepositPosting(),
+            new LateFeePosting(),
+            new DepositAppliedPosting(),
+            notices,
+            dispatch,
+            auditLog,
+            Clock);
+        Complaints = new ComplaintService(
+            new ComplaintRepository(connections),
+            new RepairRepository(connections),
+            stays,
+            new BuildingRepository(connections),
+            new BuildingStaffRepository(connections),
+            UserRepository,
+            Auth,
+            new CurrentTenantRule(),
+            new DuplicateComplaintRule(),
+            new ComplaintCloseRule(),
+            notices,
+            dispatch,
+            Clock);
+        Repairs = new RepairService(
+            new RepairRepository(connections),
+            stays,
+            new BuildingRepository(connections),
+            new BuildingStaffRepository(connections),
+            Auth,
+            auditLog,
+            dispatch,
+            Clock);
+        Gate = new GateService(
+            new GateRepository(connections),
+            stays,
+            new RepairRepository(connections),
+            new BuildingRepository(connections),
+            new BuildingStaffRepository(connections),
+            Auth,
+            new CurrentTenantRule(),
+            new GuestCheckInRule(),
+            new WorkerCheckInRule(),
+            new GateApprovalDateRule(),
+            new GateCheckInOnceRule(),
+            new GateCheckOutRule(),
+            dispatch,
+            Clock);
+        Visitors = new VisitorLogService(
+            new VisitorLogRepository(connections),
+            new BuildingRepository(connections),
+            new BuildingStaffRepository(connections),
+            Auth,
+            dispatch,
+            Clock);
+        DueReminders = new DueReminderService(
+            new BuildingRepository(connections),
+            stays,
+            ledgerRepository,
+            UserRepository,
+            new BuildingStaffRepository(connections),
+            new EmailLogRepository(connections),
+            new OldestOpenChargeAllocation(),
+            dispatch,
+            Clock);
+        EmailLog = new EmailLogService(new EmailLogRepository(connections), Auth, new BuildingOwnerRule());
     }
 
     public SignupRequest OwnerSignup() =>

@@ -1,3 +1,4 @@
+using RentLine.EmailTemplates;
 using RentLine.Entities;
 using RentLine.Helpers;
 using RentLine.Models;
@@ -17,6 +18,7 @@ public sealed class UserService : IUserService
     private readonly UserUpdateRule _userUpdateRule;
     private readonly UserDeleteRule _userDeleteRule;
     private readonly ProfileValidator _profileValidator;
+    private readonly NoticeDispatch _notices;
     private readonly IClock _clock;
 
     public UserService(
@@ -29,6 +31,7 @@ public sealed class UserService : IUserService
         UserUpdateRule userUpdateRule,
         UserDeleteRule userDeleteRule,
         ProfileValidator profileValidator,
+        NoticeDispatch notices,
         IClock clock)
     {
         _users = users;
@@ -40,6 +43,7 @@ public sealed class UserService : IUserService
         _userUpdateRule = userUpdateRule;
         _userDeleteRule = userDeleteRule;
         _profileValidator = profileValidator;
+        _notices = notices;
         _clock = clock;
     }
 
@@ -93,7 +97,14 @@ public sealed class UserService : IUserService
             request.Phone.Trim(),
             _clock.UtcNow.ToString("O"),
             actor!.Email);
-        return CommandResult.Success("Profile updated.");
+        var updated = _users.GetById(id);
+        var emailed = _notices.SendUser(
+            updated,
+            AccountNotice.Subject("profile updated"),
+            AccountNotice.Body($"{request.FirstName.Trim()} {request.LastName.Trim()}", "profile updated", "Your profile details were saved."),
+            id,
+            actor.Email);
+        return NoticeSaved.Result("Profile updated.", emailed);
     }
 
     public CommandResult ChangeRole(string email, string role)
@@ -128,7 +139,18 @@ public sealed class UserService : IUserService
         }
 
         _users.UpdateRole(target.Id, newRole.Id, _clock.UtcNow.ToString("O"), actor.Email);
-        return CommandResult.Success($"Role changed to {newRole.Name}.");
+        var emailed = _notices.SendUser(
+            target,
+            AccountNotice.Subject("role changed"),
+            AccountNotice.Body($"{target.FirstName} {target.LastName}".Trim(), "role changed", $"Your role is now {newRole.Name}."),
+            target.Id,
+            actor.Email);
+        emailed &= _notices.SendOwners(
+            AccountNotice.Subject("role changed"),
+            AccountNotice.Body($"{target.FirstName} {target.LastName}".Trim(), "role changed", $"Role is now {newRole.Name}."),
+            target.Id,
+            actor.Email);
+        return NoticeSaved.Result($"Role changed to {newRole.Name}.", emailed);
     }
 
     public CommandResult DeleteUser(string emailOrId)
@@ -152,7 +174,24 @@ public sealed class UserService : IUserService
             _auth.Logout();
         }
 
-        return CommandResult.Success("Account deleted.");
+        var actorEmail = actor?.Email ?? target.Email;
+        var emailed = true;
+        if (target.Verified)
+        {
+            emailed = _notices.SendUser(
+                target,
+                AccountNotice.Subject("deleted"),
+                AccountNotice.Body($"{target.FirstName} {target.LastName}".Trim(), "deleted", "This account was deleted."),
+                target.Id,
+                actorEmail);
+        }
+
+        emailed &= _notices.SendOwners(
+            AccountNotice.Subject("deleted"),
+            AccountNotice.Body($"{target.FirstName} {target.LastName}".Trim(), "deleted", "An account was deleted."),
+            target.Id,
+            actorEmail);
+        return NoticeSaved.Result("Account deleted.", emailed);
     }
 
     private User? FindUser(string emailOrId)

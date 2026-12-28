@@ -74,7 +74,7 @@ Controller → Service → Repository → SQLite
   - Small interfaces that callers actually use.
   - Depend on injected interfaces. Wrap SQLite, the clock, and email behind interfaces.
 - Guard clauses and early returns instead of deep nesting.
-- No magic values. Grace days, the 7-day duplicate window, and due day come from the building or named constants.
+- No magic values. Grace days and the 7-day duplicate window come from the building or named constants. A stay due day comes from that stay’s move-in date.
 - No dead code, commented-out code, or unused parameters.
 - Minimal diff: no unrelated refactors or reformatting of untouched lines.
 - One public type per file. File name = type name.

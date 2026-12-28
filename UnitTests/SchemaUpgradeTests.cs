@@ -59,6 +59,106 @@ public sealed class SchemaUpgradeTests
     }
 
     [TestMethod]
+    public void CreateTables_RepairWithoutComplaintId_LinksMatchingComplaint()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "rentline-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "rentline.db");
+
+        try
+        {
+            var connections = new SqliteConnectionFactory(databasePath);
+            new DatabaseInitializer(connections).CreateTables();
+
+            using (var connection = connections.Open())
+            {
+                using var insert = connection.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO Complaints
+                        (Id, StayId, FlatId, Category, Description, Status, LinkedComplaintId, SubmittedAt,
+                         CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+                    VALUES
+                        (1, 1, 1, 'MAINTENANCE', 'Kitchen tap is leaking', 'OPEN', NULL, '2026-12-20T08:00:00.0000000Z',
+                         '2026-12-20T08:00:00.0000000Z', '2026-12-20T08:00:00.0000000Z', 'asha@example.com', 'asha@example.com');
+                    INSERT INTO Repairs
+                        (Id, StayId, FlatId, ComplaintId, Category, Status, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+                    VALUES
+                        (1, 1, 1, NULL, 'MAINTENANCE', 'ASSIGNED', '2026-12-22T05:30:18.8374481Z',
+                         '2026-12-22T05:30:18.8374481Z', 'manager@example.com', 'manager@example.com');
+                    """;
+                insert.ExecuteNonQuery();
+            }
+
+            new DatabaseInitializer(connections).CreateTables();
+
+            using var upgraded = connections.Open();
+            using var check = upgraded.CreateCommand();
+            check.CommandText = "SELECT ComplaintId FROM Repairs WHERE Id = 1";
+            var complaintId = Convert.ToInt32(check.ExecuteScalar());
+
+            Assert.AreEqual(1, complaintId);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void CreateTables_OnlyLinkedComplaint_LeavesRepairComplaintIdEmpty()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "rentline-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "rentline.db");
+
+        try
+        {
+            var connections = new SqliteConnectionFactory(databasePath);
+            new DatabaseInitializer(connections).CreateTables();
+
+            using (var connection = connections.Open())
+            {
+                using var insert = connection.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO Complaints
+                        (Id, StayId, FlatId, Category, Description, Status, LinkedComplaintId, SubmittedAt,
+                         CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+                    VALUES
+                        (3, 1, 1, 'MAINTENANCE', 'Kitchen tap is leaking', 'LINKED', 1, '2026-12-20T08:00:00.0000000Z',
+                         '2026-12-20T08:00:00.0000000Z', '2026-12-20T08:00:00.0000000Z', 'asha@example.com', 'asha@example.com');
+                    INSERT INTO Repairs
+                        (Id, StayId, FlatId, ComplaintId, Category, Status, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+                    VALUES
+                        (1, 1, 1, NULL, 'MAINTENANCE', 'ASSIGNED', '2026-12-22T05:30:18.8374481Z',
+                         '2026-12-22T05:30:18.8374481Z', 'manager@example.com', 'manager@example.com');
+                    """;
+                insert.ExecuteNonQuery();
+            }
+
+            new DatabaseInitializer(connections).CreateTables();
+
+            using var upgraded = connections.Open();
+            using var check = upgraded.CreateCommand();
+            check.CommandText = "SELECT ComplaintId FROM Repairs WHERE Id = 1";
+            var complaintId = check.ExecuteScalar();
+
+            Assert.AreEqual(DBNull.Value, complaintId);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
     public void Open_NewDatabase_UsesWalJournalMode()
     {
         var directory = Path.Combine(Path.GetTempPath(), "rentline-tests", Guid.NewGuid().ToString("N"));

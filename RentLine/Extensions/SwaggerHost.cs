@@ -26,7 +26,16 @@ public static class SwaggerHost
         builder.Services.AddSingleton(appServices.Invites);
         builder.Services.AddSingleton(appServices.Building);
         builder.Services.AddSingleton(appServices.BuildingStaff);
+        builder.Services.AddSingleton(appServices.BuildingOverview);
         builder.Services.AddSingleton(appServices.Occupancy);
+        builder.Services.AddSingleton(appServices.Ledger);
+        builder.Services.AddSingleton(appServices.Complaints);
+        builder.Services.AddSingleton(appServices.Repairs);
+        builder.Services.AddSingleton(appServices.Gate);
+        builder.Services.AddSingleton(appServices.Visitors);
+        builder.Services.AddSingleton(appServices.EmailLog);
+        builder.Services.AddSingleton(appServices.DueReminders);
+        builder.Services.AddHostedService<DueReminderHostedService>();
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
             {
