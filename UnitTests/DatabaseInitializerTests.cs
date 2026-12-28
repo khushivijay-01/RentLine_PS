@@ -17,15 +17,18 @@ public sealed class DatabaseInitializerTests
         "GateEntries",
         "GuestApprovals",
         "LedgerLines",
+        "OccupancyRequests",
         "PaymentReceipts",
         "RepairAssignments",
         "Repairs",
+        "Roles",
         "Stays",
+        "TenantApplications",
         "Users"
     ];
 
     [TestMethod]
-    public void CreateTables_TempDatabase_CreatesAllFourteenTables()
+    public void CreateTables_TempDatabase_CreatesAllSeventeenTables()
     {
         var databasePath = Path.Combine(Path.GetTempPath(), $"rentline-{Guid.NewGuid():N}.db");
         try
@@ -45,7 +48,7 @@ public sealed class DatabaseInitializerTests
     }
 
     [TestMethod]
-    public void CreateTables_TempDatabase_StoresPaymentDateMethodAndReference()
+    public void CreateTables_TempDatabase_StoresPaymentAmountAndIdempotencyKey()
     {
         var databasePath = Path.Combine(Path.GetTempPath(), $"rentline-{Guid.NewGuid():N}.db");
         try
@@ -56,9 +59,8 @@ public sealed class DatabaseInitializerTests
             using var connection = connections.Open();
             var columns = ReadPaymentReceiptColumns(connection);
 
-            CollectionAssert.Contains(columns, "PaymentDate");
-            CollectionAssert.Contains(columns, "Method");
-            CollectionAssert.Contains(columns, "Reference");
+            CollectionAssert.Contains(columns, "Amount");
+            CollectionAssert.Contains(columns, "IdempotencyKey");
         }
         finally
         {

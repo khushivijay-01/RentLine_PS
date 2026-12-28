@@ -2,23 +2,56 @@ using RentLine.Helpers;
 
 namespace RentLine.Controllers;
 
-public static class RentLineController
+public sealed class RentLineController
 {
-    public static int Run(string[] args)
+    private readonly InteractiveAppController _interactive;
+    private readonly SignupController _signup;
+    private readonly VerifyController _verify;
+    private readonly LoginController _login;
+    private readonly LogoutController _logout;
+    private readonly RoleController _role;
+    private readonly UserController _user;
+
+    public RentLineController(
+        InteractiveAppController interactive,
+        SignupController signup,
+        VerifyController verify,
+        LoginController login,
+        LogoutController logout,
+        RoleController role,
+        UserController user)
+    {
+        _interactive = interactive;
+        _signup = signup;
+        _verify = verify;
+        _login = login;
+        _logout = logout;
+        _role = role;
+        _user = user;
+    }
+
+    public int Run(string[] args)
     {
         if (args.Length == 0)
         {
-            PrintUsage();
-            return ExitCode.InvalidInput;
+            return _interactive.Run();
         }
 
-        Console.WriteLine($"Unknown command: {args[0]}");
-        return ExitCode.InvalidInput;
+        return args[0].ToLowerInvariant() switch
+        {
+            "signup" => _signup.Run(args),
+            "verify" => _verify.Run(args),
+            "login" => _login.Run(args),
+            "logout" => _logout.Run(),
+            "role" => _role.Run(args),
+            "user" => _user.Run(args),
+            _ => Unknown(args[0])
+        };
     }
 
-    private static void PrintUsage()
+    private static int Unknown(string command)
     {
-        Console.WriteLine("Usage: rentline <command>");
-        Console.WriteLine("Example: rentline login --email asha@example.com");
+        Console.WriteLine($"Unknown command: {command}");
+        return ExitCode.InvalidInput;
     }
 }

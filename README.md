@@ -1,17 +1,12 @@
-# RentLine
+# RentLine backend
 
-Console application for one building: occupancy, rent ledger, complaints, and the gate.
-
-## Run
-
-Open `RentLine.slnx` in Visual Studio, or run:
+.NET solution for RentLine. Open `RentLine.slnx` in Visual Studio. This folder is its own Git repository, so Git Changes lists backend files only. The React app is in the sibling `FE` folder and has its own Git repository.
 
 ```powershell
 dotnet build RentLine.slnx
 dotnet test RentLine.slnx
 dotnet run --project RentLine
+dotnet run --project RentLine -- swagger
 ```
 
-The program creates `rentline.db` on first run. Login is not built yet, so a run with no command prints usage and exits with code 2.
-
-After a schema change in `RentLine/Repositories/DatabaseSchema.cs`, delete `rentline.db` and run the program again. Startup does not upgrade an existing database file.
+The program creates `rentline.db` on first run. Startup upgrades an existing database when the schema is older. To launch the API documentation, run `dotnet run --project RentLine -- swagger`.

@@ -4,6 +4,7 @@ namespace RentLine.Repositories;
 
 public sealed class SqliteConnectionFactory
 {
+    private const int BusyTimeoutMilliseconds = 5000;
     private readonly string _connectionString;
 
     public SqliteConnectionFactory(string databasePath)
@@ -11,7 +12,8 @@ public sealed class SqliteConnectionFactory
         var builder = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,
-            Pooling = false
+            Pooling = false,
+            DefaultTimeout = 5
         };
         _connectionString = builder.ToString();
     }
@@ -20,14 +22,19 @@ public sealed class SqliteConnectionFactory
     {
         var connection = new SqliteConnection(_connectionString);
         connection.Open();
-        EnableForeignKeys(connection);
+        ApplySharedAccess(connection);
         return connection;
     }
 
-    private static void EnableForeignKeys(SqliteConnection connection)
+    private static void ApplySharedAccess(SqliteConnection connection)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_keys = ON;";
+        command.CommandText = $"""
+            PRAGMA foreign_keys = ON;
+            PRAGMA journal_mode=WAL;
+            PRAGMA busy_timeout={BusyTimeoutMilliseconds};
+            PRAGMA synchronous=NORMAL;
+            """;
         command.ExecuteNonQuery();
     }
 }

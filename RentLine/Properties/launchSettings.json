@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "RentLine": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:51542;http://localhost:51543"
+    }
+  }
+}

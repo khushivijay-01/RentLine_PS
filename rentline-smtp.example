@@ -1,0 +1,7 @@
+# Copy this file to rentline-smtp.local and fill in a Gmail app password.
+# rentline-smtp.local is gitignored. Do not put the password in source or chat.
+HOST=smtp.gmail.com
+PORT=587
+FROM=your-gmail@gmail.com
+USER=your-gmail@gmail.com
+PASSWORD=your-gmail-app-password
