@@ -41,6 +41,28 @@ public sealed class OccupancyValidatorTests
     }
 
     [TestMethod]
+    public void ValidateApplication_NotDecidedDatesIgnoreCase_ReturnsNull()
+    {
+        var valid = ValidApplication();
+        var request = new OccupancyApplicationRequest
+        {
+            FlatId = valid.FlatId,
+            DateOfBirth = valid.DateOfBirth,
+            Address = valid.Address,
+            EmergencyContactName = valid.EmergencyContactName,
+            EmergencyContactPhone = valid.EmergencyContactPhone,
+            Occupants = valid.Occupants,
+            Occupation = valid.Occupation,
+            NeededUntil = "not_decided",
+            RequestedMoveIn = "not_decided"
+        };
+
+        var result = _validator.ValidateApplication(request, _today);
+
+        Assert.IsNull(result);
+    }
+
+    [TestMethod]
     public void ValidateApplication_NeededUntilBeforeMoveIn_ReturnsInvalidInput()
     {
         var valid = ValidApplication();

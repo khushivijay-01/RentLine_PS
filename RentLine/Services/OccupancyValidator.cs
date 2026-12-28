@@ -121,8 +121,8 @@ public sealed class OccupancyValidator
 
     private static CommandResult? ValidateStayDates(string? requestedMoveIn, string? neededUntil)
     {
-        var moveIn = requestedMoveIn?.Trim() ?? "";
-        var until = neededUntil?.Trim() ?? "";
+        var moveIn = OccupancyLimits.NormalizeStayDate(requestedMoveIn);
+        var until = OccupancyLimits.NormalizeStayDate(neededUntil);
         if (moveIn.Length == 0 && until.Length == 0)
         {
             return null;

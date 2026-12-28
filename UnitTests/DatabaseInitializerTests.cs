@@ -24,11 +24,12 @@ public sealed class DatabaseInitializerTests
         "Roles",
         "Stays",
         "TenantApplications",
-        "Users"
+        "Users",
+        "VisitorLogs"
     ];
 
     [TestMethod]
-    public void CreateTables_TempDatabase_CreatesAllSeventeenTables()
+    public void CreateTables_TempDatabase_CreatesAllEighteenTables()
     {
         var databasePath = Path.Combine(Path.GetTempPath(), $"rentline-{Guid.NewGuid():N}.db");
         try
