@@ -83,6 +83,61 @@ public sealed class OccupancyTests
     }
 
     [TestMethod]
+    public void AssignedManager_SeesTenantSubmittedApplication()
+    {
+        using var fixture = CreateOwnerAndTenant();
+        fixture.SignupAndVerify(new SignupRequest
+        {
+            FirstName = "Mina",
+            LastName = "Patel",
+            Email = "manager@example.com",
+            Phone = "9987654321",
+            Password = "Pass1!abcdef"
+        });
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        fixture.Roles.ChangeRole("manager@example.com", RoleNames.Manager);
+        CreateBuildingAndFlat(fixture);
+        fixture.BuildingStaff.AssignStaff(new BuildingStaffRequest { Email = "manager@example.com" });
+
+        fixture.Auth.Login("asha@example.com", "Pass1!abcdef");
+        var submitted = fixture.Occupancy.SubmitApplication(ApplicationRequest());
+        fixture.Auth.Login("manager@example.com", "Pass1!abcdef");
+        var managerView = fixture.Occupancy.Get();
+
+        Assert.AreEqual(ExitCode.Success, submitted.ExitCode);
+        Assert.AreEqual(1, managerView.Applications.Count);
+        Assert.AreEqual("asha@example.com", managerView.Applications[0].TenantEmail);
+        Assert.AreEqual("asha@example.com", managerView.Applications[0].RequestedByEmail);
+    }
+
+    [TestMethod]
+    public void TenantApplication_StoresRequestedMoveInAndNeededUntil()
+    {
+        using var fixture = CreateOwnerAndTenant();
+        CreateBuildingAndFlat(fixture);
+        fixture.Auth.Login("asha@example.com", "Pass1!abcdef");
+
+        var submitted = fixture.Occupancy.SubmitApplication(new OccupancyApplicationRequest
+        {
+            FlatId = 1,
+            DateOfBirth = "1992-05-04",
+            Address = "12 Lake Road, Pune",
+            EmergencyContactName = "Ravi Menon",
+            EmergencyContactPhone = "9123456789",
+            Occupants = [new OtherOccupantRequest { Name = "Kiran Menon", Relationship = "Sibling", Age = 24 }],
+            Occupation = "Designer",
+            RequestedMoveIn = "2026-04-15",
+            NeededUntil = "2026-10-15"
+        });
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        var application = fixture.Occupancy.Get().Applications.Single();
+
+        Assert.AreEqual(ExitCode.Success, submitted.ExitCode);
+        Assert.AreEqual("2026-04-15", application.RequestedMoveIn);
+        Assert.AreEqual("2026-10-15", application.NeededUntil);
+    }
+
+    [TestMethod]
     public void OwnerCanDirectAssignWithoutIdentityCheckOnlyWithAuditedReason()
     {
         using var fixture = CreateOwnerAndTenant();

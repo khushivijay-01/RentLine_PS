@@ -148,7 +148,7 @@ public sealed class InviteService : IInviteService
             role,
             email,
             InviteNotice.Subject,
-            body,
+            "Invitation email. The code is not stored.",
             userId,
             Timestamp(),
             EmailSendStatus.From(sent),

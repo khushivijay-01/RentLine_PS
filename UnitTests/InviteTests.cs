@@ -47,6 +47,7 @@ public sealed class InviteTests
         var code = fixture.Email.LastInviteCode();
 
         var accepted = fixture.Auth.AcceptInvite("kiran@example.com", code);
+        fixture.Become("kiran@example.com");
         var password = fixture.Auth.SetPassword("Pass1!abcdef");
         fixture.Auth.Logout();
         var login = fixture.Auth.Login("kiran@example.com", "Pass1!abcdef");

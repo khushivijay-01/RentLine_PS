@@ -30,6 +30,36 @@ public sealed class BuildingTests
     }
 
     [TestMethod]
+    public void DeleteBuilding_RemovesBuildingStaffRows()
+    {
+        using var fixture = new AuthFixture();
+        fixture.SignupAndVerify(fixture.OwnerSignup());
+        fixture.SignupAndVerify(new SignupRequest
+        {
+            FirstName = "Mina",
+            LastName = "Patel",
+            Email = "manager@example.com",
+            Phone = "9123456780",
+            Password = "Pass1!abcdef"
+        });
+        fixture.Auth.Login("owner@example.com", "Pass1!abcdef");
+        fixture.Roles.ChangeRole("manager@example.com", RoleNames.Manager);
+        fixture.Building.CreateBuilding(BuildingRequest());
+        fixture.BuildingStaff.AssignStaff(new BuildingStaffRequest { Email = "manager@example.com" });
+
+        var deleted = fixture.Building.DeleteBuilding(1);
+
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(fixture.DirectoryPath, "rentline.db")}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM BuildingStaff";
+        var staffCount = Convert.ToInt32(command.ExecuteScalar());
+
+        Assert.AreEqual(ExitCode.Success, deleted.ExitCode);
+        Assert.AreEqual(0, staffCount);
+    }
+
+    [TestMethod]
     public void CreateFlat_WithoutBuilding_IsRefused()
     {
         using var fixture = new AuthFixture();

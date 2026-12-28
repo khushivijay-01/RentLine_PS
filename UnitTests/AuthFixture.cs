@@ -19,6 +19,7 @@ public sealed class AuthFixture : IDisposable
     public FakeEmailSender Email { get; }
     public FakeClock Clock { get; }
     public IUserRepository UserRepository { get; }
+    private readonly SessionStore _sessions;
 
     public AuthFixture()
     {
@@ -30,7 +31,8 @@ public sealed class AuthFixture : IDisposable
         UserRepository = new UserRepository(connections);
         Email = new FakeEmailSender();
         Clock = new FakeClock();
-        var sessions = new SessionStore(paths.SessionPath);
+        _sessions = new SessionStore(paths.SessionPath);
+        var sessions = _sessions;
         Auth = new AuthService(
             UserRepository,
             new AuthNoticeSender(Email, new EmailLogRepository(connections), Clock),
@@ -116,6 +118,17 @@ public sealed class AuthFixture : IDisposable
     {
         Auth.Signup(request);
         Auth.Verify(request.Email, Email.LastToken());
+    }
+
+    public void Become(string email)
+    {
+        var user = UserRepository.GetByEmail(email)!;
+        _sessions.Save(new UserSession
+        {
+            UserId = user.Id,
+            Email = user.Email,
+            Role = RoleNames.NameOf(user.RoleId)
+        });
     }
 
     public void Dispose()

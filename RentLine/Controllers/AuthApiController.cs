@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RentLine.Helpers;
@@ -16,19 +15,6 @@ public sealed class AuthApiController : ControllerBase
     public AuthApiController(IAuthService auth)
     {
         _auth = auth;
-    }
-
-    [AllowAnonymous]
-    [HttpGet]
-    public IActionResult LoginBasic()
-    {
-        var parsed = ReadBasic();
-        if (parsed == null)
-        {
-            return ApiResult.From(CommandResult.Invalid("Email and password are required."));
-        }
-
-        return Token(parsed.Value.Email, parsed.Value.Password);
     }
 
     [AllowAnonymous]
@@ -74,18 +60,5 @@ public sealed class AuthApiController : ControllerBase
     private static IActionResult FromToken(TokenResult result)
     {
         return result.Login == null ? ApiResult.From(result.Result) : new OkObjectResult(result.Login);
-    }
-
-    private (string Email, string Password)? ReadBasic()
-    {
-        var header = Request.Headers.Authorization.ToString();
-        if (!header.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(header["Basic ".Length..]));
-        var split = decoded.Split(':', 2);
-        return split.Length == 2 ? (split[0], split[1]) : null;
     }
 }

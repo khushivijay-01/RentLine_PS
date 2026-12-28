@@ -100,6 +100,8 @@ public static class DatabaseSchema
             EmergencyContactPhone TEXT NOT NULL,
             OccupantsJson TEXT NOT NULL,
             Occupation TEXT NOT NULL,
+            RequestedMoveIn TEXT NOT NULL DEFAULT '',
+            NeededUntil TEXT NOT NULL DEFAULT '',
             IdentityStatus TEXT NOT NULL,
             IdentityCheckedAt TEXT,
             IdentityCheckedBy TEXT,

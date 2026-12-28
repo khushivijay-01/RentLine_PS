@@ -45,14 +45,12 @@ public sealed class UserApiController : ControllerBase
         return ApiResult.From(_users.UpdateUser(id, request));
     }
 
-    [AllowAnonymous]
     [HttpDelete("{id:int}")]
     public IActionResult DeleteById(int id)
     {
         return ApiResult.From(_users.DeleteUser(id.ToString()));
     }
 
-    [AllowAnonymous]
     [HttpDelete]
     public IActionResult Delete([FromQuery] string? email, [FromQuery] int? id)
     {

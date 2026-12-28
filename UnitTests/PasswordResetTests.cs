@@ -50,6 +50,7 @@ public sealed class PasswordResetTests
         fixture.Auth.RequestPasswordReset("owner@example.com");
         var code = ResetCode(fixture.Email.Sent[^1].Body);
         fixture.Auth.ExchangeResetCode("owner@example.com", code);
+        fixture.Become("owner@example.com");
 
         var result = fixture.Auth.SetPassword("NewPass1!abcd");
 
@@ -119,6 +120,7 @@ public sealed class PasswordResetTests
         fixture.Auth.RequestPasswordReset("owner@example.com");
         var code = ResetCode(fixture.Email.Sent[^1].Body);
         fixture.Auth.ExchangeResetCode("owner@example.com", code);
+        fixture.Become("owner@example.com");
 
         var result = fixture.Auth.SetPassword("short");
 

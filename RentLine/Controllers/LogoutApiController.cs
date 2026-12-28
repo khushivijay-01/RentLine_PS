@@ -20,6 +20,6 @@ public sealed class LogoutApiController : ControllerBase
     [HttpPost]
     public IActionResult Logout()
     {
-        return ApiResult.From(_auth.Logout());
+        return ApiResult.From(_auth.LogoutForApi());
     }
 }

@@ -16,6 +16,7 @@ public interface IAuthService
     TokenResult AcceptInvite(string email, string code);
     CommandResult SetPassword(string password);
     CommandResult Logout();
+    CommandResult LogoutForApi();
     User? GetCurrentUser();
     ProfileView? GetCurrentProfile();
 }

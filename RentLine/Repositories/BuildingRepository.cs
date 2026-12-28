@@ -55,10 +55,21 @@ public sealed class BuildingRepository : IBuildingRepository
     public void DeleteBuilding(int id)
     {
         using var connection = _connections.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var staff = connection.CreateCommand())
+        {
+            staff.Transaction = transaction;
+            staff.CommandText = "DELETE FROM BuildingStaff WHERE BuildingId = $id";
+            staff.Parameters.AddWithValue("$id", id);
+            staff.ExecuteNonQuery();
+        }
+
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "DELETE FROM Buildings WHERE Id = $id";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     public IReadOnlyList<Flat> GetFlats(int buildingId)

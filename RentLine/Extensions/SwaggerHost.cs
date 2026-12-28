@@ -18,7 +18,7 @@ public static class SwaggerHost
         var secret = JwtSecret.Load(Path.GetDirectoryName(paths.DatabasePath) ?? AppContext.BaseDirectory);
         var accessor = new HttpContextAccessor();
         builder.Services.AddSingleton<IHttpContextAccessor>(accessor);
-        var appServices = AppServices.Create(paths, new ApiCurrentUser(accessor, new SessionStore(paths.SessionPath)));
+        var appServices = AppServices.Create(paths, new ApiCurrentUser(accessor));
         new DatabaseInitializer(appServices.Connections).CreateTables();
         builder.Services.AddSingleton(appServices.Auth);
         builder.Services.AddSingleton(appServices.Users);
@@ -98,7 +98,7 @@ public static class SwaggerHost
         {
             await next(context);
         }
-        catch (SqliteException)
+        catch (SqliteException ex) when (IsBusyOrLocked(ex))
         {
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             await context.Response.WriteAsJsonAsync(new ApiMessage
@@ -106,5 +106,18 @@ public static class SwaggerHost
                 Message = "The database is busy. Try the command again."
             });
         }
+        catch (SqliteException)
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await context.Response.WriteAsJsonAsync(new ApiMessage
+            {
+                Message = "The request could not be completed."
+            });
+        }
+    }
+
+    private static bool IsBusyOrLocked(SqliteException exception)
+    {
+        return exception.SqliteErrorCode is 5 or 6;
     }
 }

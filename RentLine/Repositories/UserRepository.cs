@@ -63,34 +63,25 @@ public sealed class UserRepository : IUserRepository
     public int Insert(User user, string createdAt, string createdBy)
     {
         using var connection = _connections.Open();
-        int userId;
-        using (var command = connection.CreateCommand())
-        {
-            command.CommandText = """
-                INSERT INTO Users (
-                    FirstName, LastName, Email, Phone, PasswordHash, RoleId, Verified,
-                    VerificationToken, VerificationExpiry, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
-                VALUES (
-                    $firstName, $lastName, $email, $phone, $passwordHash, $roleId, $verified,
-                    $token, $expiry, $createdAt, $modifiedAt, $createdBy, $createdBy);
-                SELECT last_insert_rowid();
-                """;
-            command.Parameters.AddWithValue("$firstName", user.FirstName);
-            command.Parameters.AddWithValue("$lastName", user.LastName);
-            command.Parameters.AddWithValue("$email", user.Email);
-            command.Parameters.AddWithValue("$phone", user.Phone);
-            command.Parameters.AddWithValue("$passwordHash", user.PasswordHash);
-            command.Parameters.AddWithValue("$roleId", user.RoleId);
-            command.Parameters.AddWithValue("$verified", user.Verified ? 1 : 0);
-            command.Parameters.AddWithValue("$token", (object?)user.VerificationToken ?? DBNull.Value);
-            command.Parameters.AddWithValue("$expiry", (object?)user.VerificationExpiry ?? DBNull.Value);
-            command.Parameters.AddWithValue("$createdAt", createdAt);
-            command.Parameters.AddWithValue("$modifiedAt", createdAt);
-            command.Parameters.AddWithValue("$createdBy", createdBy);
-            userId = Convert.ToInt32(command.ExecuteScalar());
-        }
+        return InsertUser(connection, user, createdAt, createdBy);
+    }
 
-        return userId;
+    public (int UserId, int RoleId) InsertSignup(User user, string createdAt, string createdBy)
+    {
+        using var connection = _connections.Open();
+        Execute(connection, "BEGIN IMMEDIATE");
+        try
+        {
+            var roleId = CountOwners(connection) == 0 ? RoleIds.Owner : RoleIds.Tenant;
+            var userId = InsertUser(connection, WithRole(user, roleId), createdAt, createdBy);
+            Execute(connection, "COMMIT");
+            return (userId, roleId);
+        }
+        catch
+        {
+            Execute(connection, "ROLLBACK");
+            throw;
+        }
     }
 
     public void SaveVerification(int userId, string token, string expiry, string modifiedAt, string modifiedBy)
@@ -176,6 +167,21 @@ public sealed class UserRepository : IUserRepository
         command.ExecuteNonQuery();
     }
 
+    public void ClearRefreshToken(int userId, string modifiedAt, string modifiedBy)
+    {
+        using var connection = _connections.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE Users
+            SET RefreshToken = NULL, RefreshTokenExpiry = NULL, ModifiedAt = $modifiedAt, ModifiedBy = $modifiedBy
+            WHERE Id = $id
+            """;
+        command.Parameters.AddWithValue("$modifiedAt", modifiedAt);
+        command.Parameters.AddWithValue("$modifiedBy", modifiedBy);
+        command.Parameters.AddWithValue("$id", userId);
+        command.ExecuteNonQuery();
+    }
+
     public void SaveResetToken(int userId, string tokenHash, string expiry, string modifiedAt, string modifiedBy)
     {
         using var connection = _connections.Open();
@@ -247,10 +253,65 @@ public sealed class UserRepository : IUserRepository
     public int CountOwners()
     {
         using var connection = _connections.Open();
+        return CountOwners(connection);
+    }
+
+    private static int CountOwners(SqliteConnection connection)
+    {
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM Users WHERE RoleId = $roleId";
         command.Parameters.AddWithValue("$roleId", RoleIds.Owner);
         return Convert.ToInt32(command.ExecuteScalar());
+    }
+
+    private static int InsertUser(SqliteConnection connection, User user, string createdAt, string createdBy)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Users (
+                FirstName, LastName, Email, Phone, PasswordHash, RoleId, Verified,
+                VerificationToken, VerificationExpiry, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+            VALUES (
+                $firstName, $lastName, $email, $phone, $passwordHash, $roleId, $verified,
+                $token, $expiry, $createdAt, $modifiedAt, $createdBy, $createdBy);
+            SELECT last_insert_rowid();
+            """;
+        command.Parameters.AddWithValue("$firstName", user.FirstName);
+        command.Parameters.AddWithValue("$lastName", user.LastName);
+        command.Parameters.AddWithValue("$email", user.Email);
+        command.Parameters.AddWithValue("$phone", user.Phone);
+        command.Parameters.AddWithValue("$passwordHash", user.PasswordHash);
+        command.Parameters.AddWithValue("$roleId", user.RoleId);
+        command.Parameters.AddWithValue("$verified", user.Verified ? 1 : 0);
+        command.Parameters.AddWithValue("$token", (object?)user.VerificationToken ?? DBNull.Value);
+        command.Parameters.AddWithValue("$expiry", (object?)user.VerificationExpiry ?? DBNull.Value);
+        command.Parameters.AddWithValue("$createdAt", createdAt);
+        command.Parameters.AddWithValue("$modifiedAt", createdAt);
+        command.Parameters.AddWithValue("$createdBy", createdBy);
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
+    private static User WithRole(User user, int roleId)
+    {
+        return new User
+        {
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            Phone = user.Phone,
+            PasswordHash = user.PasswordHash,
+            RoleId = roleId,
+            Verified = user.Verified,
+            VerificationToken = user.VerificationToken,
+            VerificationExpiry = user.VerificationExpiry
+        };
+    }
+
+    private static void Execute(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
     }
 
     private static User ReadUser(SqliteDataReader reader)

@@ -53,7 +53,7 @@ public sealed class OccupancyRepository : IOccupancyRepository
             SELECT r.Id, r.FlatId, f.Number, f.Floor, r.TenantUserId, u.FirstName, u.LastName, u.Email, u.Phone,
                 r.RequestedByUserId, requester.Email, r.Status, r.CreatedAt,
                 a.DateOfBirth, a.Address, a.EmergencyContactName, a.EmergencyContactPhone, a.OccupantsJson,
-                a.Occupation, a.IdentityStatus, a.IdentityCheckedAt, a.IdentityCheckedBy, a.IdentityNote, a.DecisionNote
+                a.Occupation, a.RequestedMoveIn, a.NeededUntil, a.IdentityStatus, a.IdentityCheckedAt, a.IdentityCheckedBy, a.IdentityNote, a.DecisionNote
             FROM OccupancyRequests r
             JOIN Flats f ON f.Id = r.FlatId
             JOIN Users u ON u.Id = r.TenantUserId
@@ -109,7 +109,7 @@ public sealed class OccupancyRepository : IOccupancyRepository
             SELECT r.Id, r.FlatId, f.Number, f.Floor, r.TenantUserId, u.FirstName, u.LastName, u.Email, u.Phone,
                 r.RequestedByUserId, requester.Email, r.Status, r.CreatedAt,
                 a.DateOfBirth, a.Address, a.EmergencyContactName, a.EmergencyContactPhone, a.OccupantsJson,
-                a.Occupation, a.IdentityStatus, a.IdentityCheckedAt, a.IdentityCheckedBy, a.IdentityNote, a.DecisionNote
+                a.Occupation, a.RequestedMoveIn, a.NeededUntil, a.IdentityStatus, a.IdentityCheckedAt, a.IdentityCheckedBy, a.IdentityNote, a.DecisionNote
             FROM OccupancyRequests r
             JOIN Flats f ON f.Id = r.FlatId
             JOIN Users u ON u.Id = r.TenantUserId
@@ -189,9 +189,9 @@ public sealed class OccupancyRepository : IOccupancyRepository
         applicationCommand.CommandText = """
             INSERT INTO TenantApplications
                 (RequestId, DateOfBirth, Address, EmergencyContactName, EmergencyContactPhone, OccupantsJson,
-                 Occupation, IdentityStatus, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+                 Occupation, RequestedMoveIn, NeededUntil, IdentityStatus, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
             VALUES ($requestId, $dateOfBirth, $address, $emergencyContactName, $emergencyContactPhone, $occupantsJson,
-                 $occupation, $pendingStatus, $now, $now, $actor, $actor)
+                 $occupation, $requestedMoveIn, $neededUntil, $pendingStatus, $now, $now, $actor, $actor)
             """;
         applicationCommand.Parameters.AddWithValue("$requestId", requestId);
         applicationCommand.Parameters.AddWithValue("$dateOfBirth", request.DateOfBirth);
@@ -200,6 +200,8 @@ public sealed class OccupancyRepository : IOccupancyRepository
         applicationCommand.Parameters.AddWithValue("$emergencyContactPhone", request.EmergencyContactPhone.Trim());
         applicationCommand.Parameters.AddWithValue("$occupantsJson", occupantsJson);
         applicationCommand.Parameters.AddWithValue("$occupation", request.Occupation.Trim());
+        applicationCommand.Parameters.AddWithValue("$requestedMoveIn", request.RequestedMoveIn.Trim());
+        applicationCommand.Parameters.AddWithValue("$neededUntil", request.NeededUntil.Trim());
         applicationCommand.Parameters.AddWithValue("$pendingStatus", OccupancyStatuses.Pending);
         applicationCommand.Parameters.AddWithValue("$now", now);
         applicationCommand.Parameters.AddWithValue("$actor", actor);
@@ -340,8 +342,8 @@ public sealed class OccupancyRepository : IOccupancyRepository
         application.CommandText = """
             INSERT INTO TenantApplications
                 (RequestId, DateOfBirth, Address, EmergencyContactName, EmergencyContactPhone, OccupantsJson,
-                 Occupation, IdentityStatus, IdentityNote, DecisionNote, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
-            VALUES ($requestId, '', '', '', '', '[]', '', $bypassedStatus, $reason, $reason, $now, $now, $actor, $actor)
+                 Occupation, RequestedMoveIn, NeededUntil, IdentityStatus, IdentityNote, DecisionNote, CreatedAt, ModifiedAt, CreatedBy, ModifiedBy)
+            VALUES ($requestId, '', '', '', '', '[]', '', '', '', $bypassedStatus, $reason, $reason, $now, $now, $actor, $actor)
             """;
         application.Parameters.AddWithValue("$requestId", requestId);
         application.Parameters.AddWithValue("$bypassedStatus", OccupancyStatuses.IdentityBypassed);
@@ -377,11 +379,13 @@ public sealed class OccupancyRepository : IOccupancyRepository
         EmergencyContactPhone = reader.IsDBNull(16) ? "" : reader.GetString(16),
         OccupantsJson = reader.IsDBNull(17) ? "[]" : reader.GetString(17),
         Occupation = reader.IsDBNull(18) ? "" : reader.GetString(18),
-        IdentityStatus = reader.IsDBNull(19) ? OccupancyStatuses.Pending : reader.GetString(19),
-        IdentityCheckedAt = reader.IsDBNull(20) ? null : reader.GetString(20),
-        IdentityCheckedBy = reader.IsDBNull(21) ? null : reader.GetString(21),
-        IdentityNote = reader.IsDBNull(22) ? null : reader.GetString(22),
-        DecisionNote = reader.IsDBNull(23) ? null : reader.GetString(23)
+        RequestedMoveIn = reader.IsDBNull(19) ? "" : reader.GetString(19),
+        NeededUntil = reader.IsDBNull(20) ? "" : reader.GetString(20),
+        IdentityStatus = reader.IsDBNull(21) ? OccupancyStatuses.Pending : reader.GetString(21),
+        IdentityCheckedAt = reader.IsDBNull(22) ? null : reader.GetString(22),
+        IdentityCheckedBy = reader.IsDBNull(23) ? null : reader.GetString(23),
+        IdentityNote = reader.IsDBNull(24) ? null : reader.GetString(24),
+        DecisionNote = reader.IsDBNull(25) ? null : reader.GetString(25)
     };
 
     private static (int FlatId, int TenantUserId, string Status, string IdentityStatus)? ReadMoveInRequest(

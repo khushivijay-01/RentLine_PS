@@ -9,4 +9,5 @@ public static class OccupancyLimits
     public const int MinimumOccupantAge = 0;
     public const int MaximumOccupantAge = 120;
     public const string DateFormat = "yyyy-MM-dd";
+    public const string StayDateNotDecided = "NOT_DECIDED";
 }

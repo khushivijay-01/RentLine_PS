@@ -25,7 +25,7 @@ public sealed class OccupancyValidator
             return CommandResult.Invalid("List no more than 10 other occupants.");
         if (request.Occupants.Any(IsInvalidOccupant))
             return CommandResult.Invalid("Check each other occupant's name, relationship, and age.");
-        return null;
+        return ValidateStayDates(request.RequestedMoveIn, request.NeededUntil);
     }
 
     public CommandResult? ValidateIdentityNote(string? note)
@@ -83,6 +83,35 @@ public sealed class OccupancyValidator
         if (parsed > DateOnly.FromDateTime(utcNow))
             return CommandResult.Invalid("Future move-in dates are not supported yet. Choose today or an earlier date.");
         return CommandResult.Invalid("Enter a valid move-in date.");
+    }
+
+    private static CommandResult? ValidateStayDates(string? requestedMoveIn, string? neededUntil)
+    {
+        var moveIn = requestedMoveIn?.Trim() ?? "";
+        var until = neededUntil?.Trim() ?? "";
+        if (moveIn.Length == 0 && until.Length == 0)
+        {
+            return null;
+        }
+
+        if (!IsStayDate(moveIn) || !IsStayDate(until))
+        {
+            return CommandResult.Invalid("Enter the requested move-in date and needed-until date, or choose not decided.");
+        }
+
+        if (moveIn != OccupancyLimits.StayDateNotDecided
+            && until != OccupancyLimits.StayDateNotDecided
+            && string.CompareOrdinal(until, moveIn) < 0)
+        {
+            return CommandResult.Invalid("Needed until must be on or after the requested move-in date.");
+        }
+
+        return null;
+    }
+
+    private static bool IsStayDate(string value)
+    {
+        return value == OccupancyLimits.StayDateNotDecided || TryDate(value, out _);
     }
 
     private static bool IsInvalidOccupant(OtherOccupantRequest occupant)

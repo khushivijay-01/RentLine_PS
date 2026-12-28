@@ -199,8 +199,7 @@ public sealed class OccupancyService : IOccupancyService
     {
         if (actor.RoleId == RoleIds.Guard) return [];
         int? tenantId = actor.RoleId == RoleIds.Tenant ? actor.Id : null;
-        int? requestedBy = actor.RoleId == RoleIds.Manager ? actor.Id : null;
-        return _occupancy.GetApplications(tenantId, requestedBy).Select(ToView).ToList();
+        return _occupancy.GetApplications(tenantId, null).Select(ToView).ToList();
     }
 
     private IReadOnlyList<CurrentOccupancyView> CurrentOccupancyFor(User actor)
@@ -306,6 +305,8 @@ public sealed class OccupancyService : IOccupancyService
         EmergencyContactPhone = application.EmergencyContactPhone,
         Occupants = JsonSerializer.Deserialize<IReadOnlyList<OtherOccupantRequest>>(application.OccupantsJson) ?? [],
         Occupation = application.Occupation,
+        RequestedMoveIn = application.RequestedMoveIn,
+        NeededUntil = application.NeededUntil,
         IdentityStatus = application.IdentityStatus,
         IdentityCheckedAt = application.IdentityCheckedAt,
         IdentityCheckedBy = application.IdentityCheckedBy,

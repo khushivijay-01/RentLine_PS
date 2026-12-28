@@ -23,7 +23,7 @@ public sealed class AuthNoticeSender
     {
         var body = VerificationNotice.Body(firstName, token);
         var sent = _emailSender.Send(email, VerificationNotice.Subject, body);
-        Log(role, email, VerificationNotice.Subject, body, userId, sent, email);
+        Log(role, email, VerificationNotice.Subject, "Verification email. The code is not stored.", userId, sent, email);
         return sent;
     }
 
@@ -31,7 +31,7 @@ public sealed class AuthNoticeSender
     {
         var body = PasswordResetNotice.Body(user.FirstName, code);
         var sent = _emailSender.Send(user.Email, PasswordResetNotice.Subject, body);
-        Log(RoleNames.NameOf(user.RoleId), user.Email, PasswordResetNotice.Subject, body, user.Id, sent, user.Email);
+        Log(RoleNames.NameOf(user.RoleId), user.Email, PasswordResetNotice.Subject, "Password reset email. The code is not stored.", user.Id, sent, user.Email);
     }
 
     private void Log(string role, string email, string subject, string body, int userId, bool sent, string actor)

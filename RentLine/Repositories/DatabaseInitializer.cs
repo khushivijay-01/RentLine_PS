@@ -27,6 +27,7 @@ public sealed class DatabaseInitializer
         SeedRoles(connection);
         UpgradeUsersTable(connection);
         UpgradeEmailLogTable(connection);
+        UpgradeTenantApplicationsTable(connection);
         AddAuditColumns(connection);
         MigrateUsersRoleToRoleId(connection);
         MigrateBuildingStaffRoleToRoleId(connection);
@@ -116,6 +117,17 @@ public sealed class DatabaseInitializer
         AddColumnIfMissing(connection, "EmailLog", "RelatedId", "INTEGER");
         AddColumnIfMissing(connection, "EmailLog", "SentAt", "TEXT NOT NULL DEFAULT ''");
         AddColumnIfMissing(connection, "EmailLog", "Result", "TEXT NOT NULL DEFAULT ''");
+    }
+
+    private static void UpgradeTenantApplicationsTable(SqliteConnection connection)
+    {
+        if (!HasTable(connection, "TenantApplications"))
+        {
+            return;
+        }
+
+        AddColumnIfMissing(connection, "TenantApplications", "RequestedMoveIn", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "TenantApplications", "NeededUntil", "TEXT NOT NULL DEFAULT ''");
     }
 
     private static void MigrateUsersRoleToRoleId(SqliteConnection connection)

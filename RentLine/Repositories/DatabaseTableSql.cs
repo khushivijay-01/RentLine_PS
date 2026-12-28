@@ -120,6 +120,8 @@ internal static class DatabaseTableSql
             ("OccupancyRequests", "ModifiedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE OccupancyRequests ADD COLUMN ModifiedAt TEXT NOT NULL DEFAULT ''",
             ("OccupancyRequests", "CreatedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE OccupancyRequests ADD COLUMN CreatedBy TEXT NOT NULL DEFAULT ''",
             ("OccupancyRequests", "ModifiedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE OccupancyRequests ADD COLUMN ModifiedBy TEXT NOT NULL DEFAULT ''",
+            ("TenantApplications", "RequestedMoveIn", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE TenantApplications ADD COLUMN RequestedMoveIn TEXT NOT NULL DEFAULT ''",
+            ("TenantApplications", "NeededUntil", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE TenantApplications ADD COLUMN NeededUntil TEXT NOT NULL DEFAULT ''",
             ("TenantApplications", "CreatedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE TenantApplications ADD COLUMN CreatedAt TEXT NOT NULL DEFAULT ''",
             ("TenantApplications", "ModifiedAt", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE TenantApplications ADD COLUMN ModifiedAt TEXT NOT NULL DEFAULT ''",
             ("TenantApplications", "CreatedBy", "TEXT NOT NULL DEFAULT ''") => "ALTER TABLE TenantApplications ADD COLUMN CreatedBy TEXT NOT NULL DEFAULT ''",

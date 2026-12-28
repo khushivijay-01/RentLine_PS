@@ -57,8 +57,8 @@ public sealed class AuthService : IAuthService
 
         var token = _tokenFactory.Create();
         var user = CreateUnverifiedUser(request, email, token);
-        var userId = _users.Insert(user, Timestamp(), email);
-        var sent = _notices.SendVerification(userId, RoleNames.NameOf(user.RoleId), email, user.FirstName, token);
+        var inserted = _users.InsertSignup(user, Timestamp(), email);
+        var sent = _notices.SendVerification(inserted.UserId, RoleNames.NameOf(inserted.RoleId), email, user.FirstName, token);
         if (!sent)
         {
             return CommandResult.Success("Account created. The verification email was not sent.");
@@ -75,17 +75,7 @@ public sealed class AuthService : IAuthService
         }
 
         var user = _users.GetByEmail(email.Trim().ToLowerInvariant());
-        if (user == null)
-        {
-            return CommandResult.Invalid("No account exists for this email.");
-        }
-
-        if (user.Verified)
-        {
-            return CommandResult.Success("This account is already verified.");
-        }
-
-        if (!TokenMatches(user, token))
+        if (user == null || user.Verified || !TokenMatches(user, token))
         {
             return CommandResult.Invalid("The verification code is invalid or expired.");
         }
@@ -102,60 +92,25 @@ public sealed class AuthService : IAuthService
         }
 
         var user = _users.GetByEmail(email.Trim().ToLowerInvariant());
-        if (user == null)
+        if (user != null && !user.Verified)
         {
-            return CommandResult.Invalid("No account exists for this email.");
+            var token = _tokenFactory.Create();
+            _users.SaveVerification(user.Id, token, Expiry(), Timestamp(), user.Email);
+            _notices.SendVerification(user.Id, RoleNames.NameOf(user.RoleId), user.Email, user.FirstName, token);
         }
 
-        if (user.Verified)
-        {
-            return CommandResult.Refused("This account is already verified.");
-        }
-
-        var token = _tokenFactory.Create();
-        _users.SaveVerification(user.Id, token, Expiry(), Timestamp(), user.Email);
-        var sent = _notices.SendVerification(user.Id, RoleNames.NameOf(user.RoleId), user.Email, user.FirstName, token);
-        if (!sent)
-        {
-            return CommandResult.Success("The verification email was not sent.");
-        }
-
-        return CommandResult.Success("Verification email sent.");
+        return CommandResult.Success("If this account exists and still needs verification, a verification email was sent.");
     }
 
     public CommandResult Login(string email, string password)
     {
-        if (string.IsNullOrWhiteSpace(email))
+        var authenticated = Authenticate(email, password);
+        if (authenticated.Result.ExitCode != ExitCode.Success)
         {
-            return CommandResult.Invalid("Email is required.");
+            return authenticated.Result;
         }
 
-        if (!new EmailAddressAttribute().IsValid(email.Trim()))
-        {
-            return CommandResult.Invalid("Enter a valid email address.");
-        }
-
-        if (string.IsNullOrWhiteSpace(password))
-        {
-            return CommandResult.Invalid("Password is required.");
-        }
-
-        var user = _users.GetByEmail(email.Trim().ToLowerInvariant());
-        if (user == null)
-        {
-            return CommandResult.Invalid("No account exists for this email.");
-        }
-
-        if (!_passwordHasher.Verify(password, user.PasswordHash))
-        {
-            return CommandResult.Invalid("Password is incorrect.");
-        }
-
-        if (!user.Verified)
-        {
-            return CommandResult.Refused("Verify your email before login.");
-        }
-
+        var user = authenticated.User!;
         _sessions.Save(new UserSession
         {
             UserId = user.Id,
@@ -167,19 +122,13 @@ public sealed class AuthService : IAuthService
 
     public TokenResult LoginForApi(string email, string password)
     {
-        var result = Login(email, password);
-        if (result.ExitCode != ExitCode.Success)
+        var authenticated = Authenticate(email, password);
+        if (authenticated.Result.ExitCode != ExitCode.Success)
         {
-            return TokenResult.From(result);
+            return TokenResult.From(authenticated.Result);
         }
 
-        var user = _users.GetByEmail(email.Trim().ToLowerInvariant());
-        if (user == null)
-        {
-            return TokenResult.From(CommandResult.Invalid("Wrong email or password."));
-        }
-
-        return TokenResult.Success(IssueTokens(user), result.Message);
+        return TokenResult.Success(IssueTokens(authenticated.User!), authenticated.Result.Message);
     }
 
     public TokenResult Refresh(string email, string refreshToken)
@@ -232,14 +181,7 @@ public sealed class AuthService : IAuthService
             return TokenResult.From(CommandResult.Invalid("The reset code is invalid or expired."));
         }
 
-        var login = IssueTokens(user);
-        _sessions.Save(new UserSession
-        {
-            UserId = user.Id,
-            Email = user.Email,
-            Role = RoleNames.NameOf(user.RoleId)
-        });
-        return TokenResult.Success(login, "Reset code accepted.");
+        return TokenResult.Success(IssueTokens(user), "Reset code accepted.");
     }
 
     public TokenResult AcceptInvite(string email, string code)
@@ -260,14 +202,7 @@ public sealed class AuthService : IAuthService
             _users.MarkVerified(user.Id, Timestamp(), user.Email);
         }
 
-        var login = IssueTokens(user);
-        _sessions.Save(new UserSession
-        {
-            UserId = user.Id,
-            Email = user.Email,
-            Role = RoleNames.NameOf(user.RoleId)
-        });
-        return TokenResult.Success(login, "Invitation accepted.");
+        return TokenResult.Success(IssueTokens(user), "Invitation accepted.");
     }
 
     public CommandResult SetPassword(string password)
@@ -290,7 +225,20 @@ public sealed class AuthService : IAuthService
 
     public CommandResult Logout()
     {
+        RevokeRefreshToken(GetCurrentUser());
         _sessions.Clear();
+        return CommandResult.Success("Logged out.");
+    }
+
+    public CommandResult LogoutForApi()
+    {
+        var user = GetCurrentUser();
+        if (user == null)
+        {
+            return CommandResult.Refused("Log in before logging out.");
+        }
+
+        RevokeRefreshToken(user);
         return CommandResult.Success("Logged out.");
     }
 
@@ -319,6 +267,37 @@ public sealed class AuthService : IAuthService
         };
     }
 
+    private (CommandResult Result, User? User) Authenticate(string email, string password)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return (CommandResult.Invalid("Email is required."), null);
+        }
+
+        if (!new EmailAddressAttribute().IsValid(email.Trim()))
+        {
+            return (CommandResult.Invalid("Enter a valid email address."), null);
+        }
+
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            return (CommandResult.Invalid("Password is required."), null);
+        }
+
+        var user = _users.GetByEmail(email.Trim().ToLowerInvariant());
+        if (user == null || !_passwordHasher.Verify(password, user.PasswordHash))
+        {
+            return (CommandResult.Invalid("Wrong email or password."), null);
+        }
+
+        if (!user.Verified)
+        {
+            return (CommandResult.Refused("Verify your email before login."), null);
+        }
+
+        return (CommandResult.Success(RoleNames.NameOf(user.RoleId)), user);
+    }
+
     private User CreateUnverifiedUser(SignupRequest request, string email, string token)
     {
         return new User
@@ -328,7 +307,6 @@ public sealed class AuthService : IAuthService
             Email = email,
             Phone = request.Phone.Trim(),
             PasswordHash = _passwordHasher.Hash(request.Password),
-            RoleId = _users.HasOwner() ? RoleIds.Tenant : RoleIds.Owner,
             Verified = false,
             VerificationToken = token,
             VerificationExpiry = Expiry()
@@ -340,6 +318,16 @@ public sealed class AuthService : IAuthService
         var code = _tokenFactory.Create();
         _users.SaveResetToken(user.Id, _passwordHasher.Hash(code), ResetExpiry(), Timestamp(), user.Email);
         _notices.SendReset(user, code);
+    }
+
+    private void RevokeRefreshToken(User? user)
+    {
+        if (user == null)
+        {
+            return;
+        }
+
+        _users.ClearRefreshToken(user.Id, Timestamp(), user.Email);
     }
 
     private bool TokenMatches(User user, string token)

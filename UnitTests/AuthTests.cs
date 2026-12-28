@@ -109,6 +109,101 @@ public sealed class AuthTests
         var result = fixture.Auth.Login("owner@example.com", "WrongPass");
 
         Assert.AreEqual(ExitCode.InvalidInput, result.ExitCode);
+        Assert.AreEqual("Wrong email or password.", result.Message);
+    }
+
+    [TestMethod]
+    public void Login_UnknownEmail_ReturnsGenericMessage()
+    {
+        using var fixture = new AuthFixture();
+        fixture.SignupAndVerify(fixture.OwnerSignup());
+
+        var result = fixture.Auth.Login("missing@example.com", "Pass1!abcdef");
+
+        Assert.AreEqual(ExitCode.InvalidInput, result.ExitCode);
+        Assert.AreEqual("Wrong email or password.", result.Message);
+    }
+
+    [TestMethod]
+    public void Verify_UnknownEmail_DoesNotConfirmAccount()
+    {
+        using var fixture = new AuthFixture();
+
+        var result = fixture.Auth.Verify("missing@example.com", "ABC123");
+
+        Assert.AreEqual(ExitCode.InvalidInput, result.ExitCode);
+        Assert.AreEqual("The verification code is invalid or expired.", result.Message);
+    }
+
+    [TestMethod]
+    public void ResendVerification_UnknownEmail_DoesNotConfirmAccount()
+    {
+        using var fixture = new AuthFixture();
+
+        var result = fixture.Auth.ResendVerification("missing@example.com");
+
+        Assert.AreEqual(ExitCode.Success, result.ExitCode);
+        Assert.AreEqual("If this account exists and still needs verification, a verification email was sent.", result.Message);
+        Assert.AreEqual(0, fixture.Email.Sent.Count);
+    }
+
+    [TestMethod]
+    public void Signup_EmailLog_DoesNotStoreVerificationCode()
+    {
+        using var fixture = new AuthFixture();
+        fixture.Auth.Signup(fixture.OwnerSignup());
+        var token = fixture.Email.LastToken();
+
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(fixture.DirectoryPath, "rentline.db")}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Body FROM EmailLog";
+        var body = Convert.ToString(command.ExecuteScalar());
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(body));
+        Assert.IsFalse(body!.Contains(token, StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void Signup_TwoFirstAccounts_OnlyOneOwner()
+    {
+        using var fixture = new AuthFixture();
+        var first = fixture.OwnerSignup();
+        var second = fixture.TenantSignup();
+
+        Parallel.Invoke(
+            () => fixture.Auth.Signup(first),
+            () => fixture.Auth.Signup(second));
+
+        var owners = fixture.UserRepository.GetAll().Count(user => user.RoleId == RoleIds.Owner);
+        Assert.AreEqual(1, owners);
+        Assert.AreEqual(2, fixture.UserRepository.GetAll().Count);
+    }
+
+    [TestMethod]
+    public void LoginForApi_DoesNotCreateConsoleSession()
+    {
+        using var fixture = new AuthFixture();
+        fixture.SignupAndVerify(fixture.OwnerSignup());
+
+        var result = fixture.Auth.LoginForApi("owner@example.com", "Pass1!abcdef");
+
+        Assert.AreEqual(ExitCode.Success, result.Result.ExitCode);
+        Assert.IsNull(fixture.Auth.GetCurrentUser());
+    }
+
+    [TestMethod]
+    public void Logout_ClearsRefreshToken()
+    {
+        using var fixture = new AuthFixture();
+        fixture.SignupAndVerify(fixture.OwnerSignup());
+        var login = fixture.Auth.LoginForApi("owner@example.com", "Pass1!abcdef");
+        fixture.Become("owner@example.com");
+
+        fixture.Auth.LogoutForApi();
+        var refresh = fixture.Auth.Refresh("owner@example.com", login.Login!.RefreshToken);
+
+        Assert.AreEqual(ExitCode.InvalidInput, refresh.Result.ExitCode);
     }
 
     [TestMethod]
